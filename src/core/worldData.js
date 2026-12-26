@@ -3,6 +3,7 @@
 // 2) meadow  — Sunlit Meadow (4 Slimes, cuttable bushes, Pip's secret chest 25G, Thorn Whip chest!)
 // 3) brook   — Mossy Bell Brook (3 Shell Beetles, 2 Slimes, Whip Bell-Pillar bridge switch, cliff chest 35G+Tonic, Clara's Lost Bell!)
 
+import { buildTrail } from './trail.js';
 export const ZONES = {
   village: {
     id: 'village',
@@ -223,6 +224,8 @@ ZONES.sanctum = {
   props: [390,634].map(x => ({key:'bell_pillar',x,y:342, pillar:true,solid:{rx:12,ry:8,oy:-4}})),
   enemies:[{kind:'mossbell_boss',x:512,y:272}], bushes:[], chests:[], critters:[], npcs:[], portals:[],
 };
+
+buildTrail(ZONES, gate, walls);
 
 export function getNpcDialogue(npcId, state) {
   const f = state.flags;

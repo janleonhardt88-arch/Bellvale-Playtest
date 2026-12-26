@@ -97,6 +97,10 @@ export const ENEMY_DEFS = {
     armored: false,
     heavy: false,
   },
+  fang: {
+    id:'fang',name:'Bonehound',maxHp:20,atk:6,gold:13,xp:13,speed:70,
+    armored:false,heavy:false,
+  },
   beetle: {
     id: 'beetle',
     name: 'Shell Beetle',
@@ -263,7 +267,7 @@ export function resolvePlayerHit({ state, weaponId, powerRatio, isCharged, targe
   }
 
   // Chaining trades recovery for a stronger third cut. Shell checks above still apply.
-  if (counter) powerMult = 1.4;
+  if (counter) powerMult = state.flags?.toolsReturned ? 1.8 : 1.4;
   else if (!isCharged && weapon.kind==='sword' && combo===2) powerMult=1;
   else if (!isCharged && weapon.kind==='sword' && combo===3) powerMult=1.25;
   const raw = baseAtk * powerMult * vulnMult;

@@ -14,6 +14,7 @@ import {
   ENEMY_DEFS,
 } from '../core/rules.js';
 import { ZONES, getNpcDialogue } from '../core/worldData.js';
+import { marker, objectives, landscapes } from '../core/trail.js';
 import { createRng } from '../core/rng.js';
 import { saveGame, loadGame } from '../core/save.js';
 import { RingMenu } from '../engine/ringMenu.js';
@@ -101,6 +102,9 @@ export class GameScene extends Phaser.Scene {
     this.events.once('shutdown', () => this.scale.off('resize', this._frameHero, this));
 
     this.hud.show();
+    document.getElementById('btn-quests').onclick = () => {
+      if (!this.hud.dlgOpen && !this.ringMenu.open) this._journal();
+    };
     this.loadZone(this.state.zone, this.state.spawnX, this.state.spawnY, false);
 
     // Expose clean test/verification hooks (never alters normal gameplay)
@@ -114,6 +118,18 @@ export class GameScene extends Phaser.Scene {
       interact: () => this._tryInteract(),
       attack: (charged = false) => this._startAttack(charged),
     };
+  }
+
+  _journal(index=0) {
+    const pages = objectives(this.state);
+    const [title,goal] = pages[index];
+    const exits = this.props.filter(p=>p.dest).map(p=>p.label).join(' / ');
+    const route = exits ? '   •   Arches here — '+exits : '';
+    this.hud.openDialogue(title+'   '+(index+1)+'/'+pages.length,goal+route,[
+      {label:'Previous',action:()=>this._journal((index+pages.length-1)%pages.length)},
+      {label:'Next',action:()=>this._journal((index+1)%pages.length)},
+      {label:'Close',primary:true,action:()=>this.hud.closeDialogue()}
+    ]);
   }
 
   _heroTexKey() {
@@ -160,6 +176,7 @@ export class GameScene extends Phaser.Scene {
     this.focus.clear();
     this.surface.clear();
     this.target=null;
+    this.slowTime=0;
     this.approach=0;
     this.warning.clear();
     this.hud.setBossBar(false);
@@ -173,6 +190,7 @@ export class GameScene extends Phaser.Scene {
 
     this.zone = z;
     this.state.zone = zoneId;
+    if (zoneId==='coast') this.state.flags.ferry=true;
     this.state.spawnX = spawnX;
     this.state.spawnY = spawnY;
     this.mapW = z.width;
@@ -206,6 +224,7 @@ export class GameScene extends Phaser.Scene {
     this.sanctuaryGate = null;
     for (const p of z.props) {
       if (p.shortcut && !this.state.flags.shortcut) continue;
+      if (p.lock==='ferry' && !this.state.flags.ferry) continue;
       let texKey = `prop_${p.key}`;
       if (p.key === 'belfry') {
         texKey = this.state.flags.returnedLostBell ? 'prop_belfry_bell' : 'prop_belfry_empty';
@@ -257,7 +276,10 @@ export class GameScene extends Phaser.Scene {
       const spr = this.add.sprite(n.x, n.y, n.sprite, 0).setOrigin(0.5, 66 / 72).setDepth(n.y);
       spr.anims.play(`${n.sprite}_idle`);
       this.worldGroup.add(spr);
+      const badge = this.add.image(n.x,n.y-83,'prop_quest').setDepth(805);
+      this.worldGroup.add(badge);
       this.npcs.push({
+        badge,
         ...n,
         curX: n.x,
         curY: n.y,
@@ -290,6 +312,13 @@ export class GameScene extends Phaser.Scene {
     for (const e of z.enemies) {
       this.enemies.push(this._spawnEnemy(e.kind, e.x, e.y));
     }
+    if(zoneId==='grave' && !this.state.openedChests.grave) {
+      const leader=this.enemies[0];
+      leader.alphaWolf=true;
+      leader.hp=leader.maxHp=44;
+      leader.sprite.setScale(1.35);
+      this.hud.setBossBar(true,'The Crown Hound',1);
+    }
 
     // Floating warm sunlit pollen motes
     this.motes = [];
@@ -306,7 +335,7 @@ export class GameScene extends Phaser.Scene {
     this.hero.x = spawnX;
     this.hero.y = spawnY;
     this.hero.state = 'idle';
-    Object.assign(this.hero,{queue:null, combo:0, chainTime:0, counterTime:0, rollGrace:0, invuln:0});
+    Object.assign(this.hero,{queue:null, combo:0, chainTime:0, counterTime:0, rollGrace:0, rollRest:0, invuln:0});
     this.hero.charging = false;
     this.hero.charge = 0;
     this._syncHeroTexture();
@@ -321,6 +350,8 @@ export class GameScene extends Phaser.Scene {
     this.hud.toastEl.hidden=true;
     this.hud.hud.dataset.zone=zoneId;
     if(zoneId==='ruins') this.hud.toast('North arch leads home', 1700);
+    if(zoneId==='coast') this.hud.toast('North ferry to village open',1350);
+    else if(landscapes.includes(zoneId) && innerWidth<=740) this.hud.toast(z.name,1350);
   }
 
   _spawnEnemy(kind, x, y) {
@@ -375,7 +406,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(time, deltaMs) {
-    const dt = Math.min(0.05, deltaMs / 1000);
+    const realDt = Math.min(0.05, deltaMs / 1000);
+    const dt = this.slowTime>0 ? realDt*.38 : realDt;
     const input = this.inputCtrl.consumeFrame();
 
     if (this.interactCooldown > 0) this.interactCooldown -= dt;
@@ -426,8 +458,10 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    this.slowTime=Math.max(0,this.slowTime-realDt);
     this._combatFocus(dt,input);
-    this._updateHero(dt, input);
+    // Keep the player's roll and input buffer responsive while enemies slow down.
+    this._updateHero(realDt, input);
     this._updateNpcs(dt);
     this._updateCritters(dt);
     this._updateEnemies(dt);
@@ -451,7 +485,7 @@ export class GameScene extends Phaser.Scene {
     }
     // 2. Unopened Chests
     for (const c of this.chests) {
-      if (c.opened) continue;
+      if (c.opened || (c.id==='grave' && this.enemies.some(e=>e.alive))) continue;
       const d = Math.hypot(h.x - c.x, h.y - c.y);
       if (d < bestD) { bestD = d; best = { type: 'chest', obj: c, x: c.x, y: c.y - 34, label: 'Open Chest' }; }
     }
@@ -492,16 +526,27 @@ export class GameScene extends Phaser.Scene {
 
   _updatePrompt() {
     const atkBtn = document.querySelector('.btn-atk');
+    for (const n of this.npcs) {
+      const key=marker(n.id,this.state);
+      n.badge.setVisible(!!key && Math.hypot(n.curX-this.hero.x,n.curY-this.hero.y)>=54);
+      if(key) {
+        const cam=this.cameras.main;
+        const nearControls=(n.curX-cam.scrollX)*innerWidth/cam.width>innerWidth-246 &&
+          (n.curY-96-cam.scrollY)*innerHeight/cam.height<52;
+        n.badge.setTexture('prop_'+key).setPosition(n.curX-(nearControls?34:0),
+          Math.max(cam.scrollY+16,n.curY-(nearControls?35:84)+2*Math.sin(this.time.now*.004)));
+      }
+    }
     atkBtn?.classList.toggle('ready', this.hero.counterTime>0);
     if (this.hud.dlgOpen || this.ringMenu.open || this.promptMuteTimer > 0 || (this.hero.state !== 'idle' && this.hero.state !== 'walk')) {
       this.promptText.setVisible(false);
       if (atkBtn) {
         atkBtn.classList.remove('context-interact');
-        if(atkBtn.firstElementChild.textContent!=='ATK') atkBtn.innerHTML = '<span>ATK</span><small>HOLD</small>';
+        this._attackLabel(atkBtn);
       }
       return;
     }
-    const near = this._findNearestInteractable();
+    const near = this.hero.counterTime>0 ? null : this._findNearestInteractable();
     if (near) {
       const action = {chest:'OPEN',sign:'READ',gate:'GO',lost_bell:'TAKE',cat:'PET'}[near.type] || 'TALK';
       const keyHint = this.inputCtrl.touchActive ? action : 'E';
@@ -517,9 +562,16 @@ export class GameScene extends Phaser.Scene {
       this.promptText.setVisible(false);
       if (atkBtn) {
         atkBtn.classList.remove('context-interact');
-        if(atkBtn.firstElementChild.textContent!=='ATK') atkBtn.innerHTML = '<span>ATK</span><small>HOLD</small>';
+        this._attackLabel(atkBtn);
       }
     }
+  }
+
+  _attackLabel(btn) {
+    const ready=this.hero.counterTime>0;
+    const label=ready?'RIPOSTE':'ATK';
+    if(btn.firstElementChild.textContent!==label)
+      btn.innerHTML=ready?'<span>RIPOSTE</span><small>TAP</small>':'<span>ATK</span><small>HOLD</small>';
   }
 
   _tryInteract() {
@@ -537,6 +589,15 @@ export class GameScene extends Phaser.Scene {
     }
     if (near.type === 'cat') {
       this.soundEngine.playSfx('ring');
+      if(near.obj.name==='Brine') {
+        const found=this.state.flags.brine;
+        this.state.flags.brine=true;
+        this.state.hp=this.state.maxHp;
+        if(!found) this.state.gold+=24;
+        saveGame(this.state);
+        this.hud.openDialogue('Brine',found?'You nap on the warm sand together. HP restored.':'Brine digs up a purse under the sand! +24 G. You nap together. HP restored.');
+        return true;
+      }
       this._spawnFloater(near.obj.x, near.obj.y - 24, 'Mrrrow! ♥', '#ffd4a8');
       this.hud.openDialogue('Marmalade', 'Purrr... Marmalade leans warmly against your boots.');
       return true;
@@ -547,6 +608,13 @@ export class GameScene extends Phaser.Scene {
     }
     if (near.type === 'gate') {
       const dest = near.obj.dest;
+      if(near.obj.lock==='seals') {
+        const missing=['hollow','ash','pass'].filter(id=>!this.state.openedChests[id]);
+        if(missing.length) {
+          this.hud.openDialogue('The sealed road','Find the relics in '+missing.map(id=>ZONES[id].name).join(', ')+'. See Quests for directions.');
+          return true;
+        }
+      }
       if (dest[0] !== 'sanctum') {
         this.loadZone(...dest);
       } else {
@@ -569,7 +637,33 @@ export class GameScene extends Phaser.Scene {
   }
 
   _talkToNpc(npc) {
-    const line = getNpcDialogue(npc.id, this.state);
+    const f=this.state.flags;
+    const first=!f['met_'+npc.id];
+    const status=marker(npc.id,this.state);
+    f['met_'+npc.id]=true;
+    const intros={
+      elder:'Veit gave Brandolf the crown to bring his dragon back. Now the dead are running. Take the southwest arch to Birchwood, then north. Bring me his orders.',
+      kid:'I lost my wooden boat in Birchwood! Try the northeast bushes, through the southwest village arch. I saved 20 gold.',
+      smith:'My tongs are in Bone Quarry, north of Amber Rise. Bring them back and I’ll sharpen your counterattacks.',
+      innkeeper:'My grandfather’s bell is across the brook, beyond the meadow. Bring it home and I can shield you from the Guardian.'
+    };
+    const rewards={
+      elder:['pageReturned',80,'He knew the bones would rise. Veit needs to see this order. I’ll send a rider tonight. +80 G'],
+      kid:['boatReturned',20,'You found my fox boat! Next time I’ll tie a string to it. +20 G'],
+      smith:['toolsReturned',0,'That bone still bites! I’ve set a tooth on your blades. Perfect counters now deal extra damage.']
+    };
+    if(status==='turnin' && rewards[npc.id]) {
+      const [flag,gold,text]=rewards[npc.id];
+      f[flag]=true;
+      this.state.gold+=gold;
+      saveGame(this.state);
+      this.soundEngine.playSfx('chest');
+      this.hud.openDialogue(npc.name,text);
+      return;
+    }
+    if(first) saveGame(this.state);
+    const line = first && status==='quest'
+      ? intros[npc.id] : getNpcDialogue(npc.id, this.state);
 
     if (npc.role === 'shop') {
       this.hud.openDialogue(npc.name, line, [
@@ -734,7 +828,7 @@ export class GameScene extends Phaser.Scene {
     const steering=Math.hypot(input.move.x,input.move.y)>.15;
     this.approach=Math.max(0,this.approach-dt);
     if(steering || input.dodgePressed || input.interactPressed) this.approach=0;
-    if(!['idle','walk'].includes(h.state)||steering||input.dodgePressed) return;
+    if(!['idle','walk'].includes(h.state)||steering||input.dodgePressed||h.counterTime>0) return;
     const dx=best.x-h.x,dy=best.y-h.y;
     const switchInReach=this.bridgeSwitch && !this.state.flags.bridgeLowered &&
       Math.hypot(h.x-this.bridgeSwitch.x,h.y-this.bridgeSwitch.y)<185;
@@ -768,6 +862,7 @@ export class GameScene extends Phaser.Scene {
     else e.connected=true;
     h.rollGrace=0;
     h.counterTime=.72;
+    this.slowTime=.28;
     h.counterTarget=e;
     this._spawnSparks(h.x,h.y-20,0xffefb5,8);
     this._spawnFloater(h.x,h.y-62,'Counter!', '#fff0a0');
@@ -779,6 +874,7 @@ export class GameScene extends Phaser.Scene {
     h.chainTime = Math.max(0,h.chainTime-dt);
     h.counterTime = Math.max(0,h.counterTime-dt);
     h.rollGrace = Math.max(0,h.rollGrace-dt);
+    h.rollRest = Math.max(0,h.rollRest-dt);
     if (h.queue && (h.queue.life -= dt)<=0) h.queue=null;
     if(h.state==='dodge' && h.queue && !h.queue.roll && h.counterTime>0 && h.timer<=.1) h.state='idle';
     if (h.queue?.roll && ['attack','whip'].includes(h.state) && h.phaseTimer>=.155) {
@@ -810,7 +906,7 @@ export class GameScene extends Phaser.Scene {
     // Interact on E/Enter, OR on touch ATK whenever standing near any interactable!
     if ((h.state === 'idle' || h.state === 'walk') && this.interactCooldown <= 0) {
       if (input.interactPressed && this._tryInteract()) return;
-      if (input.attackPressed && !input.dodgePressed) {
+      if (input.attackPressed && !input.dodgePressed && !h.counterTime) {
         const near = this._findNearestInteractable();
         if (near && (this.inputCtrl.touchActive || near.type !== 'sign' || this.zone.id === 'village')) {
           if (this._tryInteract()) return;
@@ -848,6 +944,15 @@ export class GameScene extends Phaser.Scene {
       this._moveEntity(h, h.dodgeDx * spd * dt, h.dodgeDy * spd * dt, 10);
       h.sprite.anims.stop();
       const t=1-Math.max(0,h.timer)/.22;
+      if(t>=h.nextTrace) {
+        h.nextTrace+=.29;
+        const s=h.sprite;
+        const trace=this.add.image(s.x,s.y,s.texture.key,s.frame.name)
+          .setOrigin(s.originX,s.originY).setFlipX(s.flipX).setDepth(s.depth-2)
+          .setTint(h.counterTime>0?0x83ffff:0xe9d5a5).setAlpha(.38);
+        this.worldGroup.add(trace);
+        this.tweens.add({targets:trace,alpha:0,duration:145,onComplete:()=>trace.destroy()});
+      }
       this._pose('roll',t<.17?0:t<.44?1:t<.77?2:3,h.facing,Math.round(6*Math.sin(Math.PI*t)));
       if(t>=.77 && !h.landed) {
         h.landed=true;
@@ -907,11 +1012,12 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    if (input.dodgePressed) {
+    if (input.dodgePressed && h.rollRest<=0) {
       this.soundEngine.unlock();
       this.soundEngine.playSfx('dodge');
       const mv = input.move;
-      const d = Math.hypot(mv.x, mv.y) > 0.15 ? mv : this._facingVec();
+      const danger=this.enemies.find(e=>imminent(e,h));
+      const d = Math.hypot(mv.x, mv.y) > 0.15 ? mv : this._evadeDirection(danger || this.target);
       const len = Math.hypot(d.x, d.y) || 1;
       h.dodgeDx = d.x / len;
       h.dodgeDy = d.y / len;
@@ -919,8 +1025,9 @@ export class GameScene extends Phaser.Scene {
       this._pose('roll',0);
       h.state = 'dodge';
       h.landed=false;
+      h.nextTrace=.12;
+      h.rollRest=.39;
       h.rollGrace = .17;
-      const danger=this.enemies.find(e=>imminent(e,h));
       if(danger)this._counterWindow(danger);
       h.timer = 0.22;
       h.invuln = 0.26;
@@ -983,6 +1090,15 @@ export class GameScene extends Phaser.Scene {
       h.sprite.setFlipX(h.facing === 'left');
     }
     this._placeHeroSprite();
+  }
+
+  _evadeDirection(enemy) {
+    if(!enemy) return this._facingVec();
+    const dx=this.hero.x-enemy.x, dy=this.hero.y-enemy.y;
+    if(Math.hypot(dx,dy)<1) return this._facingVec();
+    if(enemy.mode==='pulse') return {x:-dx,y:-dy};
+    const sign=dx*(this.mapH/2-this.hero.y)-dy*(this.mapW/2-this.hero.x)>=0?1:-1;
+    return {x:-dy*sign,y:dx*sign};
   }
 
   _startAttack(isCharged) {
@@ -1128,6 +1244,11 @@ export class GameScene extends Phaser.Scene {
         if (e.hp <= 0) {
           e.alive = false;
           e.sprite.setVisible(false);
+          if(e.alphaWolf) this.hud.setBossBar(false);
+          if(this.zone.id==='grave' && !this.state.openedChests.grave) {
+            const remaining=this.enemies.filter(other=>other.alive).length;
+            this.hud.toast(remaining?'Guardians left: '+remaining:'The eastern chest is open',1350);
+          }
           const replay = e.kind === 'mossbell_boss' && this.state.flags.bossDefeated;
           const rew = replay ? {gold:0,xp:0} : awardVictoryRewards(this.state, e.kind);
           if (e.kind === 'mossbell_boss') {
@@ -1267,7 +1388,13 @@ export class GameScene extends Phaser.Scene {
       const dy = h.y - e.y;
       const dist = Math.hypot(dx, dy);
 
+      if(e.alphaWolf) {
+        const rage=e.hp<=e.maxHp/2;
+        this.hud.setBossBar(true,rage?'Crown Hound • Double leap':'The Crown Hound',e.hp/e.maxHp);
+        if(rage && e.hurtTimer<=0) e.sprite.setTint(0xff9966);
+      }
       const hit=e.mode ? stepHeavy(this,e,dt) : stepSmall(this,e,dt);
+      if(e.kind==='fang' && e.wind>0) e.sprite.setFrame(3);
       if(hit && h.rollGrace>0 && h.state==='dodge') this._counterWindow(e);
       if (hit && h.invuln <= 0 && h.state !== 'dodge' && h.state !== 'victory') {
         const protectedHit = this.bellWard;

@@ -1,4 +1,5 @@
 // BootScene: loads all split pixel-art atlases with strict NEAREST filtering.
+import { landscapes } from '../core/trail.js';
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('BootScene');
@@ -15,6 +16,8 @@ export class BootScene extends Phaser.Scene {
       this.load.spritesheet(name, './assets/sprites/'+name+'.png', {frameWidth:size,frameHeight:size});
     }
     for (const key of ['map_ruins','map_sanctum']) this.load.image(key,'./assets/maps/'+key+'.jpg');
+    for (const id of landscapes) this.load.image('map_'+id,'./assets/maps/map_'+id+'.jpg');
+    this.load.spritesheet('fang','./assets/sprites/fang.png',{frameWidth:100, frameHeight:72});
     this.load.json('hero_meta', './assets/sprites/hero.json');
     this.load.json('beetle_meta', './assets/sprites/beetle.json');
 
@@ -31,6 +34,7 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet('critter_frog', './assets/sprites/critter_frog.png', { frameWidth: 22, frameHeight: 18 });
 
     const props = [
+      'quest','turnin','skull','helm',
       'fallen_bell', 'tree_lush', 'bell_pillar',
       'bush_full', 'bush_cut', 'chest_closed', 'chest_open', 'boulder',
       'cottage_shop', 'cottage_inn', 'cottage_elder',

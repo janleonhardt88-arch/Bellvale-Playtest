@@ -491,9 +491,15 @@ html, body {
 #hud.clear-left .hud-left {position:absolute;left:50%;transform:translateX(-50%);}
 #hud.clear-left .hud-right {margin-left:auto;}
 #hud.clear-center .hud-left {position:fixed;top:auto;bottom:8px;}
+@media(min-width:715px){
+  #hud.clear-center[data-zone="village"] .hud-left {left:32%;}
+}
 #hud.clear-center[data-zone="sanctum"] .hud-left {bottom:58px;}
 #hud.clear-right .zone-badge, #hud[data-zone="sanctum"] .zone-badge {visibility:hidden;}
 #hud.clear-right .mini-btn {opacity:.45;}
+#hud #btn-quests {min-height:32px;opacity:1;color:#ffe799;}
+.btn-atk.ready span {font-size:10px;}
+@media(max-width:740px){.hud-right .zone-badge {display:none;}}
 #btn-cluster.see-through .act-btn:not(.pressed):not(.ready), #stick-zone.see-through #stick-base {opacity:.40;}
 #btn-cluster.see-through .act-btn.context-interact {opacity:.8;}
 @media(max-width:750px){
