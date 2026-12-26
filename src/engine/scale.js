@@ -7,8 +7,10 @@ export function computeViewport(innerWidth = window.innerWidth, innerHeight = wi
   const physH = Math.max(240, Math.round(innerHeight * dpr));
 
   // Target ~360-390 logical pixels vertically; pick exact integer zoom k
-  const k = Math.max(1, Math.round(physH / 360), Math.ceil(physW / 900), Math.ceil(physH / 440));
-  const width = Math.max(320, Math.min(900, Math.ceil(physW / k)));
+  // Use the full map width before zooming in on wide landscape phones.
+  const mapWidth = 1024;
+  const k = Math.max(1, Math.round(physH / 360), Math.ceil(physW / mapWidth), Math.ceil(physH / 440));
+  const width = Math.max(320, Math.min(mapWidth, Math.ceil(physW / k)));
   const height = Math.max(240, Math.min(440, Math.ceil(physH / k)));
 
   const cssWidth = (width * k) / dpr;

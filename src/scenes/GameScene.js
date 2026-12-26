@@ -96,8 +96,9 @@ export class GameScene extends Phaser.Scene {
     this.hitstop = 0;
     this.transitionLock = false;
 
-    this.cameras.main.startFollow(this.hero.sprite, true, 0.14, 0.14);
     this.cameras.main.setRoundPixels(true);
+    this.scale.on('resize', this._frameHero, this);
+    this.events.once('shutdown', () => this.scale.off('resize', this._frameHero, this));
 
     this.hud.show();
     this.loadZone(this.state.zone, this.state.spawnX, this.state.spawnY, false);
@@ -135,6 +136,19 @@ export class GameScene extends Phaser.Scene {
     if(sprite.texture.key!==tex) sprite.setTexture(tex,index);
     else if(sprite.frame.name!==index) sprite.setFrame(index);
     sprite.setFlipX(facing==='left').setOrigin(.5,(98+lift)/112);
+  }
+
+  _frameHero() {
+    if (!this.zone) return;
+    const cam = this.cameras.main;
+    if (this.zone.id === 'sanctum') {
+      cam.stopFollow().centerOn(512, 320);
+      return;
+    }
+    // Keep room below the player even on short landscape viewports.
+    const lead = this.zone.id === 'village' ? Math.round(cam.height * 0.20) : 18;
+    cam.startFollow(this.hero.sprite, true, .14, .14, 0, lead)
+      .centerOn(this.hero.x, this.hero.y - lead);
   }
 
   loadZone(zoneId, spawnX, spawnY, doSave = true) {
@@ -299,12 +313,7 @@ export class GameScene extends Phaser.Scene {
     this._placeHeroSprite();
 
     this.cameras.main.setBounds(0, 0, this.mapW, this.mapH);
-    if (zoneId === 'sanctum') {
-      this.cameras.main.stopFollow().centerOn(512,320);
-    } else {
-      const lead=zoneId==='village'?Math.max(58,292-this.cameras.main.height/2):18;
-      this.cameras.main.startFollow(this.hero.sprite,true,.14,.14,0,lead).centerOn(spawnX, spawnY-lead);
-    }
+    this._frameHero();
     this.cameras.main.fadeIn(220, 24, 30, 20);
 
     // Switch per-zone short SNES music loop cleanly

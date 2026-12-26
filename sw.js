@@ -1,6 +1,6 @@
-// Bellvale diff-aware Service Worker (v 0c31734080)
+// Bellvale diff-aware Service Worker (v 17b7544761)
 const CACHE_PREFIX = 'bv:' + self.registration.scope + ':';
-const CACHE_NAME = CACHE_PREFIX + '0c31734080';
+const CACHE_NAME = CACHE_PREFIX + '17b7544761';
 const ASSET_MANIFEST = {
   "./assets/audio/brook.wav": "215c2f95",
   "./assets/audio/meadow.wav": "9a6cb595",
@@ -74,11 +74,11 @@ const ASSET_MANIFEST = {
   "./src/engine/hud.js": "0209c206",
   "./src/engine/input.js": "eb5dffcd",
   "./src/engine/ringMenu.js": "51f0d36c",
-  "./src/engine/scale.js": "1a5bc858",
+  "./src/engine/scale.js": "a5034f4c",
   "./src/main.js": "f0ceb041",
   "./src/scenes/BootScene.js": "3d1ab870",
   "./src/scenes/encounter.js": "d8850f44",
-  "./src/scenes/GameScene.js": "99f9fd64",
+  "./src/scenes/GameScene.js": "9bd4067a",
   "./src/scenes/sanctuary.js": "225833bf",
   "./src/scenes/TitleScene.js": "6eaa24ab",
   "./styles.css": "f752da67",
