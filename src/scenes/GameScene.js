@@ -1,4 +1,5 @@
 import { prepareHeavy, stepHeavy } from './sanctuary.js';
+import { stepSmall, imminent, separate } from './encounter.js';
 // Living Bellvale Village (4 reactive NPCs, Shop, Inn, Lost Bell Belfry, cat & birds)
 // <-> Sunlit Meadow (Slimes, bushes, secret chest, Thorn Whip find)
 // <-> Mossy Bell Brook (Shell Beetles, Whip drawbridge bell switch, cliff chest, Lost Bell heirloom, Sanctuary Gate).
@@ -48,6 +49,9 @@ export class GameScene extends Phaser.Scene {
     this.worldGroup = this.add.group();
     this.shadowGfx = this.add.graphics().setDepth(5);
     this.warning = this.add.graphics().setDepth(6);
+    this.focus = this.add.graphics().setDepth(7);
+    this.surface = this.add.graphics().setDepth(2);
+    this.ambientTime = 0;
     this.fxGfx = this.add.graphics().setDepth(800);
 
     // Floating interaction prompt above nearby NPC / Chest / Sign / Bell
@@ -117,10 +121,20 @@ export class GameScene extends Phaser.Scene {
 
   _syncHeroTexture() {
     const key = this._heroTexKey();
-    if (this.hero.sprite.texture.key !== key) {
-      const frame = this.hero.sprite.frame.name;
-      this.hero.sprite.setTexture(key, frame);
-    }
+    const h = this.hero;
+    h.sprite.anims.stop();
+    const dir = ['left','right'].includes(h.facing) ? 'side' : h.facing;
+    h.sprite.setTexture(key,this.frameIdx('idle_'+dir+'_0')).setOrigin(.5,86/96);
+  }
+
+  _pose(move,frame,facing=this.hero.facing,lift=0) {
+    const sprite=this.hero.sprite;
+    const row=facing==='down' ? 1 : facing==='up' ? 2 : 0;
+    const tex=move+'_'+(this.state.armorId==='bronze_mail'?'bronze':'tunic');
+    const index=move==='stride'?frame:row*4+frame;
+    if(sprite.texture.key!==tex) sprite.setTexture(tex,index);
+    else if(sprite.frame.name!==index) sprite.setFrame(index);
+    sprite.setFlipX(facing==='left').setOrigin(.5,(98+lift)/112);
   }
 
   loadZone(zoneId, spawnX, spawnY, doSave = true) {
@@ -129,6 +143,10 @@ export class GameScene extends Phaser.Scene {
 
     // Clear previous zone world objects
     this.worldGroup.clear(true, true);
+    this.focus.clear();
+    this.surface.clear();
+    this.target=null;
+    this.approach=0;
     this.warning.clear();
     this.hud.setBossBar(false);
     this.bellWard = zoneId === 'sanctum' && this.state.flags.returnedLostBell;
@@ -274,6 +292,7 @@ export class GameScene extends Phaser.Scene {
     this.hero.x = spawnX;
     this.hero.y = spawnY;
     this.hero.state = 'idle';
+    Object.assign(this.hero,{queue:null, combo:0, chainTime:0, counterTime:0, rollGrace:0, invuln:0});
     this.hero.charging = false;
     this.hero.charge = 0;
     this._syncHeroTexture();
@@ -283,14 +302,16 @@ export class GameScene extends Phaser.Scene {
     if (zoneId === 'sanctum') {
       this.cameras.main.stopFollow().centerOn(512,320);
     } else {
-      this.cameras.main.startFollow(this.hero.sprite,true,.14,.14).centerOn(spawnX, spawnY);
+      const lead=zoneId==='village'?Math.max(58,292-this.cameras.main.height/2):18;
+      this.cameras.main.startFollow(this.hero.sprite,true,.14,.14,0,lead).centerOn(spawnX, spawnY-lead);
     }
     this.cameras.main.fadeIn(220, 24, 30, 20);
 
     // Switch per-zone short SNES music loop cleanly
     this.soundEngine.playZoneMusic(z.musicKey, z.musicUrl);
-    if (zoneId === 'sanctum') this.hud.toastEl.hidden = true;
-    else this.hud.toast(zoneId === 'ruins' ? 'Ruin Approaches · North arch leads home' : z.name, 1900);
+    this.hud.toastEl.hidden=true;
+    this.hud.hud.dataset.zone=zoneId;
+    if(zoneId==='ruins') this.hud.toast('North arch leads home', 1700);
   }
 
   _spawnEnemy(kind, x, y) {
@@ -384,16 +405,24 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    // Keep a thumb press made during impact or recovery. A roll takes precedence.
+    const h = this.hero;
+    if (this.hitstop > 0 || ['attack','whip','dodge'].includes(h.state)) {
+      if (input.dodgePressed) h.queue = {roll:true,move:input.move,life:.32};
+      else if (input.attackPressed && !h.queue?.roll) h.queue = {roll:false,move:input.move,life:.24};
+    }
     if (this.hitstop > 0) {
       this.hitstop -= dt;
       this._renderFx(dt);
       return;
     }
 
+    this._combatFocus(dt,input);
     this._updateHero(dt, input);
     this._updateNpcs(dt);
     this._updateCritters(dt);
     this._updateEnemies(dt);
+    this._clearSightlines();
     this._updatePrompt();
     this._checkPortals();
     this._renderShadows();
@@ -420,7 +449,11 @@ export class GameScene extends Phaser.Scene {
     // 3. NPCs
     for (const n of this.npcs) {
       const d = Math.hypot(h.x - n.curX, h.y - n.curY);
-      if (d < bestD) { bestD = d; best = { type: 'npc', obj: n, x: n.curX, y: n.curY - 58, label: `Talk: ${n.name}` }; }
+      if (d < bestD) {
+        bestD = d;
+        const top = Math.min(n.curY - 68, h.y - 62);
+        best = { type: 'npc', obj: n, x: n.curX, y: top - 13, label: n.name };
+      }
     }
     // 4. Marmalade the Cat
     for (const cr of this.critters) {
@@ -450,11 +483,12 @@ export class GameScene extends Phaser.Scene {
 
   _updatePrompt() {
     const atkBtn = document.querySelector('.btn-atk');
+    atkBtn?.classList.toggle('ready', this.hero.counterTime>0);
     if (this.hud.dlgOpen || this.ringMenu.open || this.promptMuteTimer > 0 || (this.hero.state !== 'idle' && this.hero.state !== 'walk')) {
       this.promptText.setVisible(false);
       if (atkBtn) {
         atkBtn.classList.remove('context-interact');
-        atkBtn.innerHTML = '<span>ATK</span><small>HOLD</small>';
+        if(atkBtn.firstElementChild.textContent!=='ATK') atkBtn.innerHTML = '<span>ATK</span><small>HOLD</small>';
       }
       return;
     }
@@ -462,18 +496,19 @@ export class GameScene extends Phaser.Scene {
     if (near) {
       const action = {chest:'OPEN',sign:'READ',gate:'GO',lost_bell:'TAKE',cat:'PET'}[near.type] || 'TALK';
       const keyHint = this.inputCtrl.touchActive ? action : 'E';
-      this.promptText.setText(`[${keyHint}] ${near.label}`);
+      const verb = near.type==='npc' && !this.inputCtrl.touchActive ? 'Talk to ' : '';
+      this.promptText.setText(`[${keyHint}] ${verb}${near.label}`);
       this.promptText.setPosition(Math.round(near.x), Math.round(near.y)).setVisible(true);
       if (atkBtn && this.inputCtrl.touchActive) {
         const shortWord = action;
         atkBtn.classList.add('context-interact');
-        atkBtn.innerHTML = `<span>${shortWord}</span><small>TAP</small>`;
+        if(atkBtn.firstElementChild.textContent!==shortWord) atkBtn.innerHTML = `<span>${shortWord}</span><small>TAP</small>`;
       }
     } else {
       this.promptText.setVisible(false);
       if (atkBtn) {
         atkBtn.classList.remove('context-interact');
-        atkBtn.innerHTML = '<span>ATK</span><small>HOLD</small>';
+        if(atkBtn.firstElementChild.textContent!=='ATK') atkBtn.innerHTML = '<span>ATK</span><small>HOLD</small>';
       }
     }
   }
@@ -639,8 +674,114 @@ export class GameScene extends Phaser.Scene {
     );
   }
 
+  _clearSightlines() {
+    const cam=this.cameras.main;
+    const sx=window.innerWidth/cam.width, sy=window.innerHeight/cam.height;
+    const points=[this.hero,...this.enemies.filter(e=>e.alive),...this.npcs];
+    let left=false,right=false,stick=false,actions=false,center=false;
+    for (const p of points) {
+      const x=((p.curX??p.x)-cam.scrollX)*sx;
+      const y=((p.curY??p.y)-cam.scrollY)*sy;
+      if(x<-22 || x>innerWidth+22 || y<0 || y>innerHeight+65) continue;
+      const head=y-(p.kind==='mossbell_boss'?95:61)*sy;
+      left ||= x<200 && head<84;
+      center ||= Math.abs(x-innerWidth/2)<112 && head<84;
+      right ||= x>innerWidth-205 && head<52;
+      stick ||= x<165 && y>innerHeight-162;
+      actions ||= x>innerWidth-188 && y>innerHeight-167;
+    }
+    this.hud.hud.classList.toggle('clear-left',left);
+    this.hud.hud.classList.toggle('clear-center',left && center);
+    this.hud.hud.classList.toggle('clear-right',right);
+    document.getElementById('stick-zone').classList.toggle('see-through',stick);
+    document.getElementById('btn-cluster').classList.toggle('see-through',actions);
+  }
+
+  _combatFocus(dt,input) {
+    const h=this.hero, g=this.focus.clear();
+    const distance=e=>Math.hypot(e.x-h.x,e.y-h.y);
+    let best=null, score=Infinity;
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      const d=distance(e);
+      if (e.kind!=='mossbell_boss' && d>(this.target===e?143:115)) continue;
+      if(this.zone.bridge && !this.state.flags.bridgeLowered && (e.x-496)*(h.x-496)<0) continue;
+      const cost=d-(this.target===e?24:0);
+      if (cost<score) {best=e;score=cost;}
+    }
+    if (this.target!==best) this.approach=0;
+    this.target=best;
+    if (!best) return;
+    const d=distance(best), w=WEAPONS[this.state.activeWeapon];
+    const x=best.x,y=best.y+6,r=best.kind==='mossbell_boss'?43:24;
+    g.lineStyle(2,h.counterTime>0?0x9fffff:0xffe6a4,.92);
+    for(const sign of [-1,1]) {
+      g.beginPath().moveTo(x+sign*r,y-6).lineTo(x+sign*r,y+1).lineTo(x+sign*(r-7),y+1).strokePath();
+    }
+    if(best.kind!=='mossbell_boss' && best.hp<best.maxHp){
+      g.fillStyle(0x26171b,.92).fillRect(x-16,y+5,32,4);
+      g.fillStyle(0xf48b54,1).fillRect(x-15,y+6,30*best.hp/best.maxHp,2);
+    }
+    const steering=Math.hypot(input.move.x,input.move.y)>.15;
+    this.approach=Math.max(0,this.approach-dt);
+    if(steering || input.dodgePressed || input.interactPressed) this.approach=0;
+    if(!['idle','walk'].includes(h.state)||steering||input.dodgePressed) return;
+    const dx=best.x-h.x,dy=best.y-h.y;
+    const switchInReach=this.bridgeSwitch && !this.state.flags.bridgeLowered &&
+      Math.hypot(h.x-this.bridgeSwitch.x,h.y-this.bridgeSwitch.y)<185;
+    const cutting=w.kind==='sword' && this.bushes.some(b=>!b.cut && Math.hypot(h.x-b.x,h.y-b.y)<60);
+    if (switchInReach || cutting && d>w.reach+26) return;
+    if(input.attackPressed && !this._findNearestInteractable() && d>w.reach+23 &&
+        d<w.reach+66 && !best.mode) this.approach=.48;
+    if(this.approach>0) {
+      if(d>w.reach+22) {
+        input.move={x:dx/d,y:dy/d};
+        input.attackPressed=false;
+      } else {
+        this.approach=0;
+        input.attackPressed=true;
+      }
+    }
+    if(input.attackPressed && !this._findNearestInteractable())
+      h.facing=Math.abs(dx)>Math.abs(dy)?dx<0?'left':'right':dy<0?'up':'down';
+  }
+
+  _counterWindow(e) {
+    const h=this.hero;
+    if(e.kind==='mossbell_boss' && e.phase===1)return;
+    // A perfectly evaded attack stays evaded even if it catches the roll from behind.
+    if(e.mode==='pulse') {
+      const wave=e.rings.find(w=>!w.spent);
+      if(wave)wave.spent=true;
+      else if(e.clock<.13)e.evadedPulse=true;
+    } else if(e.mode) e.evadedDash=true;
+    else if(e.wind>0) e.evadedWindup=true;
+    else e.connected=true;
+    h.rollGrace=0;
+    h.counterTime=.72;
+    h.counterTarget=e;
+    this._spawnSparks(h.x,h.y-20,0xffefb5,8);
+    this._spawnFloater(h.x,h.y-62,'Counter!', '#fff0a0');
+    this.soundEngine.playSfx('ring');
+  }
+
   _updateHero(dt, input) {
     const h = this.hero;
+    h.chainTime = Math.max(0,h.chainTime-dt);
+    h.counterTime = Math.max(0,h.counterTime-dt);
+    h.rollGrace = Math.max(0,h.rollGrace-dt);
+    if (h.queue && (h.queue.life -= dt)<=0) h.queue=null;
+    if(h.state==='dodge' && h.queue && !h.queue.roll && h.counterTime>0 && h.timer<=.1) h.state='idle';
+    if (h.queue?.roll && ['attack','whip'].includes(h.state) && h.phaseTimer>=.155) {
+      h.state='idle';
+      this.whipFx=null;
+    }
+    if (h.queue && ['idle','walk'].includes(h.state)) {
+      input.dodgePressed ||= h.queue.roll;
+      input.attackPressed = !input.dodgePressed;
+      if(h.queue.roll) input.move=h.queue.move;
+      h.queue=null;
+    }
     if (h.invuln > 0) h.invuln -= dt;
     if (h.boostTimer > 0) h.boostTimer -= dt;
     if (this.bridgeSwitch && this.bridgeSwitch.ringCooldown > 0) this.bridgeSwitch.ringCooldown -= dt;
@@ -660,7 +801,7 @@ export class GameScene extends Phaser.Scene {
     // Interact on E/Enter, OR on touch ATK whenever standing near any interactable!
     if ((h.state === 'idle' || h.state === 'walk') && this.interactCooldown <= 0) {
       if (input.interactPressed && this._tryInteract()) return;
-      if (input.attackPressed) {
+      if (input.attackPressed && !input.dodgePressed) {
         const near = this._findNearestInteractable();
         if (near && (this.inputCtrl.touchActive || near.type !== 'sign' || this.zone.id === 'village')) {
           if (this._tryInteract()) return;
@@ -671,7 +812,7 @@ export class GameScene extends Phaser.Scene {
     if (h.state === 'victory') {
       h.timer -= dt;
       h.sprite.anims.stop();
-      h.sprite.setFrame(this.frameIdx('victory'));
+      h.sprite.setTexture(this._heroTexKey(),this.frameIdx('victory')).setOrigin(.5,86/96);
       h.sprite.setFlipX(false);
       if (h.timer <= 0) h.state = 'idle';
       this._placeHeroSprite();
@@ -685,7 +826,7 @@ export class GameScene extends Phaser.Scene {
       h.vx *= damping;
       h.vy *= damping;
       h.sprite.anims.stop();
-      h.sprite.setFrame(this.frameIdx('hurt_side'));
+      h.sprite.setTexture(this._heroTexKey(),this.frameIdx('hurt_side')).setOrigin(.5,86/96);
       h.sprite.setFlipX(h.facing === 'left');
       if (h.timer <= 0) h.state = 'idle';
       this._placeHeroSprite();
@@ -697,8 +838,12 @@ export class GameScene extends Phaser.Scene {
       const spd = 215;
       this._moveEntity(h, h.dodgeDx * spd * dt, h.dodgeDy * spd * dt, 10);
       h.sprite.anims.stop();
-      h.sprite.setFrame(this.frameIdx('dodge_side'));
-      h.sprite.setFlipX(h.dodgeDx < -0.1 || (Math.abs(h.dodgeDx) <= 0.1 && h.facing === 'left'));
+      const t=1-Math.max(0,h.timer)/.22;
+      this._pose('roll',t<.17?0:t<.44?1:t<.77?2:3,h.facing,Math.round(6*Math.sin(Math.PI*t)));
+      if(t>=.77 && !h.landed) {
+        h.landed=true;
+        this._dust(h.x,h.y,6);
+      }
       if (h.timer <= 0) h.state = 'idle';
       this._placeHeroSprite();
       return;
@@ -707,37 +852,39 @@ export class GameScene extends Phaser.Scene {
     if (h.state === 'attack' || h.state === 'whip') {
       h.phaseTimer += dt;
       const isWhip = h.state === 'whip';
-      const windupEnd = isWhip ? 0.05 : 0.055;
-      const activeEnd = isWhip ? 0.185 : 0.15;
-      const totalDur = isWhip ? 0.29 : 0.26;
+      const heavy = h.isChargedSwing || h.combo===3;
+      const windupEnd = h.counter ? .115 : isWhip ? .075 : heavy ? .105 : .065;
+      const activeEnd = windupEnd + (isWhip ? .135 : .095);
+      const totalDur = isWhip ? .30 : heavy ? .335 : .26;
 
       h.sprite.anims.stop();
-      if (h.phaseTimer < windupEnd) {
-        h.sprite.setFrame(this.frameIdx('windup_side'));
-        h.sprite.setFlipX(h.facing === 'left');
-      } else if (h.phaseTimer < activeEnd) {
-        if (!h.hitApplied) {
-          h.hitApplied = true;
-          this._applyAttackHit(isWhip);
-        }
-        if (isWhip) {
-          const f = h.facing === 'down' ? 'whip_down' : 'whip_side';
-          h.sprite.setFrame(this.frameIdx(f));
-          h.sprite.setFlipX(h.facing === 'left');
-        } else {
-          const f = h.facing === 'down' ? 'sword_down' : h.facing === 'up' ? 'sword_up' : 'sword_side';
-          h.sprite.setFrame(this.frameIdx(f));
-          h.sprite.setFlipX(h.facing === 'left');
-        }
-      } else {
-        const f = h.facing === 'down' ? 'idle_down_0' : h.facing === 'up' ? 'idle_up_0' : 'idle_side_0';
-        h.sprite.setFrame(this.frameIdx(f));
-        h.sprite.setFlipX(h.facing === 'left');
+      const phase=h.phaseTimer<windupEnd*.43 ? 0 : h.phaseTimer<windupEnd ? 1 : h.phaseTimer<activeEnd ? 2 : 3;
+      if(h.facing==='up' && phase===2 && ['cut','heavy'].includes(h.swing)) {
+        h.sprite.setTexture(this._heroTexKey(),this.frameIdx('sword_up')).setOrigin(.5,86/96).setFlipX(false);
+      } else this._pose(h.swing,phase);
+      if(h.counter && !h.hitApplied && h.counterTarget.alive) {
+        const dx=h.counterTarget.x-h.x,dy=h.counterTarget.y-h.y,d=Math.hypot(dx,dy);
+        const step=Math.min(d-36,Math.min(dt,Math.max(0,windupEnd-h.phaseTimer+dt))*190/windupEnd);
+        if(d>12)h.facing=Math.abs(dx)>Math.abs(dy)?dx<0?'left':'right':dy<0?'up':'down';
+        for(let left=step;left>0;left-=5) this._moveEntity(h,dx/d*Math.min(left,5),dy/d*Math.min(left,5),10);
+      }
+      if (!h.counter && !isWhip && !h.hitApplied && this.target?.alive) {
+        const v=this._facingVec(),dx=this.target.x-h.x,dy=this.target.y-h.y;
+        const slice=Math.min(dt,Math.max(0,windupEnd-h.phaseTimer+dt))/windupEnd;
+        const advance=Math.min((h.counter?22:12)*slice,Math.hypot(dx,dy)-42);
+        if (advance>0 && dx*v.x+dy*v.y>0) this._moveEntity(h,v.x*advance,v.y*advance,10);
+      }
+      if (!h.hitApplied && phase===2) {
+        h.hitApplied = true;
+        this._applyAttackHit(isWhip);
       }
 
       if (h.phaseTimer >= windupEnd && h.phaseTimer < activeEnd) {
         const dir = this._facingVec();
-        this._moveEntity(h, dir.x * 44 * dt, dir.y * 44 * dt, 10);
+        const drive = h.counter ? 175 : h.combo===3 || h.isChargedSwing ? 105 : 44;
+        const room=this.target ? Math.max(0,Math.hypot(this.target.x-h.x,this.target.y-h.y)-29) : Infinity;
+        const step=Math.min(room,drive*dt);
+        this._moveEntity(h,dir.x*step,dir.y*step,10);
       }
 
       if (h.phaseTimer >= totalDur) {
@@ -759,7 +906,13 @@ export class GameScene extends Phaser.Scene {
       const len = Math.hypot(d.x, d.y) || 1;
       h.dodgeDx = d.x / len;
       h.dodgeDy = d.y / len;
+      h.facing = Math.abs(d.x)>=Math.abs(d.y) ? d.x<0?'left':'right' : d.y<0?'up':'down';
+      this._pose('roll',0);
       h.state = 'dodge';
+      h.landed=false;
+      h.rollGrace = .17;
+      const danger=this.enemies.find(e=>imminent(e,h));
+      if(danger)this._counterWindow(danger);
       h.timer = 0.22;
       h.invuln = 0.26;
       h.charging = false;
@@ -769,6 +922,8 @@ export class GameScene extends Phaser.Scene {
 
     if (input.attackPressed) {
       this.soundEngine.unlock();
+      const {x,y}=input.move;
+      if(Math.hypot(x,y)>.2) h.facing=Math.abs(x)>=Math.abs(y)?x<0?'left':'right':y<0?'up':'down';
       this._startAttack(false);
       return;
     }
@@ -793,21 +948,29 @@ export class GameScene extends Phaser.Scene {
     const baseSpd = h.charging ? 58 : (h.boostTimer > 0 ? 132 : 112);
     if (mag > 0.12) {
       h.state = 'walk';
+      const x=h.x,y=h.y;
       this._moveEntity(h, mv.x * baseSpd * dt, mv.y * baseSpd * dt, 10);
+      const distance=Math.hypot(h.x-x,h.y-y);
+      const oldStride=h.stride || 0;
+      h.stride=(oldStride+distance)%40;
+      if(Math.floor(h.stride/20)!==Math.floor(oldStride/20)) this._dust(h.x,h.y,2);
       if (Math.abs(mv.x) >= Math.abs(mv.y)) {
         h.facing = mv.x >= 0 ? 'right' : 'left';
       } else {
         h.facing = mv.y >= 0 ? 'down' : 'up';
       }
-      const key = this._heroTexKey();
-      const animDir = (h.facing === 'left' || h.facing === 'right') ? 'side' : h.facing;
-      h.sprite.setFlipX(h.facing === 'left');
-      h.sprite.anims.play(`${key}_walk_${animDir}`, true);
+      const armed=this.target && this.state.activeWeapon!=='thorn_whip';
+      if(distance<=.01) {
+        if(armed) this._pose('guard',1);
+        else this._syncHeroTexture();
+      } else if(h.facing==='left' || h.facing==='right') {
+        this._pose('stride',(armed?0:6)+Math.floor(h.stride*6/40));
+      } else this._pose(armed?'guard':'run',Math.floor(h.stride/10));
     } else {
       h.state = 'idle';
-      h.sprite.anims.stop();
-      const idleF = h.facing === 'down' ? 'idle_down_0' : h.facing === 'up' ? 'idle_up_0' : 'idle_side_0';
-      h.sprite.setFrame(this.frameIdx(idleF));
+      if(h.charging && h.charge>.22) this._pose(this.state.activeWeapon==='thorn_whip'?'lash':'heavy',1);
+      else if(this.target && this.state.activeWeapon!=='thorn_whip') this._pose('guard',1);
+      else this._syncHeroTexture();
       h.sprite.setFlipX(h.facing === 'left');
     }
     this._placeHeroSprite();
@@ -816,7 +979,18 @@ export class GameScene extends Phaser.Scene {
   _startAttack(isCharged) {
     const h = this.hero;
     const w = WEAPONS[this.state.activeWeapon] || WEAPONS.rustic_sword;
+    h.counter = h.counterTime>0 && h.counterTarget?.alive;
+    if (h.counter) {
+      h.invuln=Math.max(h.invuln,.38);
+      const {x,y}=h.counterTarget;
+      h.facing = Math.abs(x-h.x)>Math.abs(y-h.y) ? x<h.x?'left':'right' : y<h.y?'up':'down';
+      h.counterTime=0;
+    }
+    h.combo = w.kind==='sword' && !isCharged && !h.counter ? (h.chainTime>0 ? h.combo%3+1 : 1) : 0;
+    h.chainTime = h.combo ? .67 : 0;
     h.state = w.kind === 'whip' ? 'whip' : 'attack';
+    h.swing = w.kind==='whip'?'lash':isCharged || h.combo===3?'heavy':h.combo===2 || h.counter?'thrust':'cut';
+    this._pose(h.swing,0);
     h.phaseTimer = 0;
     h.hitApplied = false;
     h.isChargedSwing = isCharged;
@@ -829,15 +1003,17 @@ export class GameScene extends Phaser.Scene {
     const h = this.hero;
     const w = WEAPONS[this.state.activeWeapon] || WEAPONS.rustic_sword;
     const dir = this._facingVec();
-    const reach = isWhip ? w.reach : (h.isChargedSwing ? w.reach + 10 : w.reach);
+    const reach = w.reach + (h.counter ? 18 : h.isChargedSwing || h.combo===3 ? 10 : 0);
     const pwr = h.power;
     h.power = 0.05;
 
     if (isWhip) {
-      const hx = h.x + dir.x * 16;
-      const hy = h.y - 24 + dir.y * 8;
-      const tx = h.x + dir.x * reach;
-      const ty = h.y - 18 + dir.y * (reach * 0.78);
+      const hx = h.x + dir.x * 44 + (dir.y<0?14:0);
+      const hy = h.y - 34 + dir.y * 15;
+      const toBell=this.bridgeSwitch && Math.hypot(h.x-this.bridgeSwitch.x,h.y-this.bridgeSwitch.y)<=185 &&
+        (this.bridgeSwitch.x-h.x)*dir.x+(this.bridgeSwitch.y-h.y)*dir.y>0;
+      const tx = toBell ? this.bridgeSwitch.x : h.x + dir.x * (reach+15);
+      const ty = toBell ? this.bridgeSwitch.y-44 : h.y-18+dir.y*reach;
       this.whipFx = { x0: hx, y0: hy, x1: tx, y1: ty, timer: 0.17, maxTimer: 0.17 };
     }
 
@@ -898,6 +1074,7 @@ export class GameScene extends Phaser.Scene {
           weaponId: this.state.activeWeapon,
           powerRatio: pwr,
           isCharged: h.isChargedSwing,
+          combo: h.combo, counter: h.counter && e===h.counterTarget,
           target: e,
         });
 
@@ -908,6 +1085,8 @@ export class GameScene extends Phaser.Scene {
           this.hitstop = 0.035;
         } else if (res.flipped) {
           e.flipped = true;
+          e.wind=e.hopActive=e.lift=0;
+          e.hopTimer=.7;
           e.flipTimer = 4.5;
           e.hp -= res.damage;
           this.soundEngine.playSfx('flip');
@@ -918,20 +1097,23 @@ export class GameScene extends Phaser.Scene {
         } else {
           e.hp -= res.damage;
           e.hurtTimer = 0.22;
-          if (e.kind === 'bruiser' && res.staggered) {
+          if (e.kind === 'bruiser' && (res.staggered || h.counter)) {
             e.staggered = true;
             e.clock = 1.65;
             this._spawnFloater(e.x,e.y-64,'Stunned!', '#ffdb69');
           }
-          const kb = h.isChargedSwing ? 140 : 90;
+          const kb = h.isChargedSwing || h.combo===3 || h.counter ? 148 : 65;
           e.vx = (dx / Math.max(1, dist)) * kb;
           e.vy = (dy / Math.max(1, dist)) * kb;
           this.soundEngine.playSfx('hit');
-          this._spawnSparks(e.x, e.y - 16, h.isChargedSwing ? 0xffd95e : 0xffffff, h.isChargedSwing ? 12 : 7);
+          const heavy = h.isChargedSwing || h.combo===3 || h.counter;
+          const contact = e.kind==='mossbell_boss' ? 42 : e.kind==='bruiser' ? 24 : 16;
+          this._spawnSparks(e.x, e.y-contact-(e.lift||0), h.counter?0x9fffff:heavy?0xffd95e:0xffffff, heavy?14:7);
           const dmgColor = h.isChargedSwing ? '#ffe45e' : (pwr >= 0.88 ? '#ffffff' : '#d6e2ec');
-          this._spawnFloater(e.x, e.y - 38, `-${res.damage}`, dmgColor);
-          this.hitstop = h.isChargedSwing ? 0.07 : 0.045;
-          this.cameras.main.shake(h.isChargedSwing ? 140 : 80, h.isChargedSwing ? 0.006 : 0.003);
+          const lead = h.counter ? 'Counter! ' : h.combo===3 ? 'III  ' : '';
+          this._spawnFloater(e.x, e.y - contact*2-8-(e.lift||0), `${lead}-${res.damage}`, lead ? '#ffe685' : dmgColor);
+          this.hitstop = heavy ? .07 : .04;
+          this.cameras.main.shake(heavy ? 120 : 65, heavy ? .005 : .002);
         }
 
         if (e.hp <= 0) {
@@ -980,13 +1162,15 @@ export class GameScene extends Phaser.Scene {
             n.pauseTimer = 2.0 + this.rng.next() * 2.0;
           } else {
             const spd = n.id === 'kid' ? 34 : 18;
+            n.stride = (n.stride || 0) + spd*dt/15;
             n.curX += (dx / d) * spd * dt;
             n.curY += (dy / d) * spd * dt;
             n.sprite.setFlipX(dx < -2);
           }
         }
       }
-      n.sprite.setPosition(Math.round(n.curX), Math.round(n.curY)).setDepth(n.curY);
+      const step = n.pauseTimer>0 ? 0 : Math.sin((n.stride || 0)*Math.PI);
+      n.sprite.setPosition(Math.round(n.curX), Math.round(n.curY-2*Math.abs(step))).setDepth(n.curY);
     }
   }
 
@@ -1020,21 +1204,30 @@ export class GameScene extends Phaser.Scene {
         cr.x = Math.max(70, Math.min(this.mapW - 70, cr.x + cr.vx * dt));
         cr.y = Math.max(80, Math.min(this.mapH - 80, cr.y + cr.vy * dt));
         if (Math.abs(cr.vx) > 2) cr.sprite.setFlipX(cr.vx < 0);
-        cr.sprite.setPosition(Math.round(cr.x), Math.round(cr.y)).setDepth(cr.y);
+        const lift=Math.hypot(cr.vx,cr.vy)>0?Math.abs(Math.sin(this.ambientTime*10))*5:0;
+        cr.sprite.setPosition(Math.round(cr.x), Math.round(cr.y-lift)).setDepth(cr.y);
       } else if (cr.kind === 'frog') {
         if (cr.timer <= 0) {
           cr.timer = 1.4 + this.rng.next() * 1.6;
           cr.sprite.anims.play('frog_hop', true);
-          cr.x = cr.homeX + (this.rng.next() - 0.5) * 26;
-          cr.y = cr.homeY + (this.rng.next() - 0.5) * 20;
+          cr.fromX=cr.x; cr.fromY=cr.y;
+          cr.destX = cr.homeX + (this.rng.next() - 0.5) * 26;
+          cr.destY = cr.homeY + (this.rng.next() - 0.5) * 20;
+          cr.jump=0;
         }
-        cr.sprite.setPosition(Math.round(cr.x), Math.round(cr.y)).setDepth(cr.y);
+        if(cr.jump<1){
+          const t=cr.jump=Math.min(1,cr.jump+dt/.29);
+          cr.x=cr.fromX+(cr.destX-cr.fromX)*t;
+          cr.y=cr.fromY+(cr.destY-cr.fromY)*t;
+          cr.sprite.setPosition(Math.round(cr.x), Math.round(cr.y-32*t*(1-t))).setDepth(cr.y);
+        }
       }
     }
   }
 
   _updateEnemies(dt) {
     this.warning.clear();
+    separate(this,dt);
     const h = this.hero;
     for (const e of this.enemies) {
       if (!e.alive) continue;
@@ -1065,36 +1258,8 @@ export class GameScene extends Phaser.Scene {
       const dy = h.y - e.y;
       const dist = Math.hypot(dx, dy);
 
-      if (e.kind === 'slime') {
-        // Distinct Secret of Mana bouncy Slime hop telegraph!
-        if (e.hopActive > 0) {
-          e.hopActive -= dt;
-          this._moveEntity(e, e.hopDx * 86 * dt, e.hopDy * 86 * dt, 12);
-        } else {
-          e.hopTimer -= dt;
-          if (e.hopTimer <= 0 && dist < 240) {
-            const len = Math.max(1, dist);
-            e.hopDx = dx / len;
-            e.hopDy = dy / len;
-            e.hopActive = 0.36;
-            e.hopTimer = 1.15 + this.rng.next() * 0.5;
-            e.sprite.anims.play('slime_hop', true);
-          }
-        }
-      } else if (e.kind === 'beetle') {
-        if (dist < 220 && dist > 20) {
-          this._moveEntity(e, (dx / dist) * e.speed * dt, (dy / dist) * e.speed * dt, 14);
-          if (Math.abs(dx) >= Math.abs(dy)) {
-            e.sprite.setFrame(0);
-            e.sprite.setFlipX(dx < 0);
-          } else {
-            e.sprite.setFrame(1);
-            e.sprite.setFlipX(false);
-          }
-        }
-      }
-
-      const hit = e.mode ? stepHeavy(this,e,dt) : dist < 22;
+      const hit=e.mode ? stepHeavy(this,e,dt) : stepSmall(this,e,dt);
+      if(hit && h.rollGrace>0 && h.state==='dodge') this._counterWindow(e);
       if (hit && h.invuln <= 0 && h.state !== 'dodge' && h.state !== 'victory') {
         const protectedHit = this.bellWard;
         if (protectedHit) {
@@ -1107,6 +1272,8 @@ export class GameScene extends Phaser.Scene {
         this.state.hp = Math.max(0, this.state.hp - dmg);
         h.invuln = 0.85;
         h.state = 'hurt';
+        h.queue=null;
+        h.chainTime=h.counterTime=0;
         const wave = e.phase === 2;
         h.waveKnockback = wave;
         h.timer = wave ? .36 : .24;
@@ -1184,16 +1351,38 @@ export class GameScene extends Phaser.Scene {
   }
 
   _renderShadows() {
-    this.shadowGfx.clear();
-    this.shadowGfx.fillStyle(0x241a12, 0.36);
-    this.shadowGfx.fillEllipse(Math.round(this.hero.x), Math.round(this.hero.y + 1), 24, 9);
+    const g = this.shadowGfx.clear();
+    const shade = (x,y,w,depth=1) => {
+      x=Math.round(x); y=Math.round(y);
+      g.fillStyle(0x1a1520,.14*depth).fillEllipse(x-4,y+2,w*1.35,w*.42);
+      g.fillStyle(0x1a1520,.25*depth).fillEllipse(x,y,w,w*.32);
+    };
+    for (const p of this.props) {
+      if (p.key==='signpost' || p.sprite.alpha<.5) continue;
+      const w = p.sprite.width;
+      shade(p.x,p.y-2,w*.75);
+      if (p.key==='tree_lush' || p.key.startsWith('cottage')) {
+        g.fillStyle(0x142331,.13).fillEllipse(p.x-w*.24,p.y+5,w*1.1,w*.38);
+      }
+    }
+    for (const c of this.chests) shade(c.x,c.y,36);
+    for (const b of this.bushes) if(!b.cut) shade(b.x,b.y,25);
+    shade(this.hero.x,this.hero.y+1,28);
     for (const n of this.npcs) {
-      this.shadowGfx.fillEllipse(Math.round(n.curX), Math.round(n.curY + 1), 22, 8);
+      shade(n.curX,n.curY+1,24);
     }
     for (const e of this.enemies) {
       if (!e.alive) continue;
       const width = {mossbell_boss:76,bruiser:48,beetle:34}[e.kind] || 26;
-      this.shadowGfx.fillEllipse(Math.round(e.x), Math.round(e.y + 2), width, width*.31);
+      shade(e.x,e.y+2,width,1-(e.lift||0)/48);
+    }
+  }
+
+  _dust(x,y,count) {
+    for(let i=0;i<count;i++){
+      const side=i%2 ? 1 : -1;
+      this.particles.push({kind:'dust',x:x+side*5,y,vy:-15-3*i,vx:side*(9+i*5),
+        timer:.22,maxTimer:.22,color:0xffda95});
     }
   }
 
@@ -1227,6 +1416,22 @@ export class GameScene extends Phaser.Scene {
 
   _renderFx(dt) {
     this.fxGfx.clear();
+    this.ambientTime+=dt;
+    const time=this.ambientTime;
+    if(this.zone.bridge) {
+      const water=this.surface.clear();
+      for(let i=0;i<36;i++) {
+        const x=492+Math.round(Math.sin(i*17+time*.35)*23);
+        const y=Math.round((i*57+time*16)%640);
+        const light=Math.max(0,Math.sin(time*2.7+i*19));
+        if(light<.1) continue;
+        water.fillStyle(0xd2fff2,.55*light).fillRect(x,y,Math.round(3+light*6),1);
+        water.fillStyle(0xfaffe7,.7*light).fillRect(x+4,y-2,3,1);
+      }
+    }
+    if(this.hero.counterTime>0) {
+      this.fxGfx.lineStyle(2,0xa6fafa,.85).strokeEllipse(this.hero.x,this.hero.y,42,14);
+    }
 
     // Warm sunlit pollen motes
     for (const m of this.motes) {
@@ -1270,7 +1475,7 @@ export class GameScene extends Phaser.Scene {
       w.timer -= dt;
       const p = 1 - Math.max(0, w.timer / w.maxTimer);
       const extend = p < 0.45 ? p / 0.45 : Math.max(0, 1 - (p - 0.45) / 0.55);
-      const steps = 14;
+      const steps = Math.ceil(Math.hypot(w.x1-w.x0,w.y1-w.y0)/2);
       for (let i = 1; i <= steps; i++) {
         const t = (i / steps) * extend;
         const wave = Math.sin(t * Math.PI * 2 + p * 8) * (4 * (1 - t));
@@ -1300,6 +1505,9 @@ export class GameScene extends Phaser.Scene {
         const r = p.r + (p.maxR - p.r) * (1 - a);
         this.fxGfx.lineStyle(2, p.color, a);
         this.fxGfx.strokeCircle(Math.round(p.x), Math.round(p.y), Math.round(r));
+      } else if (p.kind==='dust') {
+        p.x+=p.vx*dt; p.y+=p.vy*dt;
+        this.fxGfx.fillStyle(p.color,.48*a).fillEllipse(Math.round(p.x),Math.round(p.y),9-6*a,5-3*a);
       } else {
         p.x += p.vx * dt;
         p.y += p.vy * dt;

@@ -1,14 +1,15 @@
-// Bellvale diff-aware Service Worker (v 508f6a6d9f)
-const CACHE_NAME = 'bellvale-508f6a6d9f';
+// Bellvale diff-aware Service Worker (v 6fbdbcbd2a)
+const CACHE_PREFIX = 'bv:' + self.registration.scope + ':';
+const CACHE_NAME = CACHE_PREFIX + '6fbdbcbd2a';
 const ASSET_MANIFEST = {
   "./assets/audio/brook.wav": "215c2f95",
   "./assets/audio/meadow.wav": "9a6cb595",
   "./assets/audio/village.wav": "8bde9a2e",
-  "./assets/maps/map_brook.png": "772a8705",
-  "./assets/maps/map_meadow.png": "15e9e76a",
+  "./assets/maps/map_brook.png": "eeddd7d8",
+  "./assets/maps/map_meadow.png": "ae2e3ff8",
   "./assets/maps/map_ruins.jpg": "068f0b9b",
   "./assets/maps/map_sanctum.jpg": "02badbf1",
-  "./assets/maps/map_village.png": "93d9d3cd",
+  "./assets/maps/map_village.png": "1701a224",
   "./assets/maps/meadow_gate1.png": "e8e1dddc",
   "./assets/sprites/beetle.json": "7d35b941",
   "./assets/sprites/beetle.png": "fc42caee",
@@ -16,6 +17,12 @@ const ASSET_MANIFEST = {
   "./assets/sprites/critter_bird.png": "398fd8b5",
   "./assets/sprites/critter_cat.png": "77588782",
   "./assets/sprites/critter_frog.png": "d7289a94",
+  "./assets/sprites/cut_bronze.png": "6920f847",
+  "./assets/sprites/cut_tunic.png": "d22ac86c",
+  "./assets/sprites/guard_bronze.png": "c3f18193",
+  "./assets/sprites/guard_tunic.png": "bd46c75f",
+  "./assets/sprites/heavy_bronze.png": "141657dc",
+  "./assets/sprites/heavy_tunic.png": "0902391d",
   "./assets/sprites/hero.json": "e4ee4e5a",
   "./assets/sprites/hero_bronze.png": "7ed742ae",
   "./assets/sprites/hero_tunic.png": "352db100",
@@ -23,6 +30,8 @@ const ASSET_MANIFEST = {
   "./assets/sprites/icon_sword.png": "3e868f3f",
   "./assets/sprites/icon_tonic.png": "88d3f846",
   "./assets/sprites/icon_whip.png": "5ce5b188",
+  "./assets/sprites/lash_bronze.png": "408ce915",
+  "./assets/sprites/lash_tunic.png": "c9360650",
   "./assets/sprites/mossbell_boss.png": "4c240279",
   "./assets/sprites/npc_elder.png": "3c15004a",
   "./assets/sprites/npc_innkeeper.png": "dceb31e6",
@@ -46,12 +55,20 @@ const ASSET_MANIFEST = {
   "./assets/sprites/prop_sanctuary_gate.png": "cafb6c36",
   "./assets/sprites/prop_signpost.png": "94c166b5",
   "./assets/sprites/prop_tree_lush.png": "66aaa66a",
+  "./assets/sprites/roll_bronze.png": "e2bff772",
+  "./assets/sprites/roll_tunic.png": "cd4867a1",
+  "./assets/sprites/run_bronze.png": "1f64e649",
+  "./assets/sprites/run_tunic.png": "2fdfc829",
   "./assets/sprites/slime.png": "4d9c91c7",
-  "./index.html": "3f27f776",
+  "./assets/sprites/stride_bronze.png": "5f14bffa",
+  "./assets/sprites/stride_tunic.png": "c51b7e3f",
+  "./assets/sprites/thrust_bronze.png": "94ae96da",
+  "./assets/sprites/thrust_tunic.png": "334805c0",
+  "./index.html": "59b19f56",
   "./manifest.webmanifest": "1e1b7e67",
   "./src/core/rng.js": "b66b0f7b",
-  "./src/core/rules.js": "a6785ee6",
-  "./src/core/save.js": "5eb804ae",
+  "./src/core/rules.js": "f9d6a376",
+  "./src/core/save.js": "835da9d3",
   "./src/core/worldData.js": "a826c3bd",
   "./src/engine/audio.js": "3edf3893",
   "./src/engine/hud.js": "0209c206",
@@ -59,11 +76,12 @@ const ASSET_MANIFEST = {
   "./src/engine/ringMenu.js": "51f0d36c",
   "./src/engine/scale.js": "1a5bc858",
   "./src/main.js": "8832d293",
-  "./src/scenes/BootScene.js": "a79206a5",
-  "./src/scenes/GameScene.js": "e0378d96",
-  "./src/scenes/sanctuary.js": "6c762cea",
+  "./src/scenes/BootScene.js": "3d1ab870",
+  "./src/scenes/encounter.js": "d8850f44",
+  "./src/scenes/GameScene.js": "99f9fd64",
+  "./src/scenes/sanctuary.js": "225833bf",
   "./src/scenes/TitleScene.js": "5c565318",
-  "./styles.css": "31eb48c6",
+  "./styles.css": "f752da67",
   "./vendor/phaser.min.js": "e92ddef1",
   "./vendor/PHASER_LICENSE.txt": "080f3d55"
 };
@@ -71,11 +89,11 @@ const ASSET_MANIFEST = {
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const newCache = await caches.open(CACHE_NAME);
-    const oldKeys = (await caches.keys()).filter((k) => k.startsWith('bellvale-') && k !== CACHE_NAME);
+    const oldKeys = (await caches.keys()).filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME);
     const oldCache = oldKeys.length ? await caches.open(oldKeys[oldKeys.length - 1]) : null;
     for (const [url, hash] of Object.entries(ASSET_MANIFEST)) {
       const tagged = url + '?h=' + hash;
-      let hit = oldCache ? await oldCache.match(tagged) : null;
+      let hit = oldCache && url !== './index.html' ? await oldCache.match(tagged) : null;
       if (hit) {
         await newCache.put(url, hit.clone());
         await newCache.put(tagged, hit);
@@ -93,7 +111,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k.startsWith('bellvale-') && k !== CACHE_NAME).map((k) => caches.delete(k)));
+    await Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME).map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
 });

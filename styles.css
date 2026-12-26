@@ -445,3 +445,60 @@ html, body {
   font-size: 16px;
   text-align: center;
 }
+
+/* Restrained brass and dark green glass keep the playfield visible under thumbs. */
+.hp-box, .zone-badge, .mini-btn, #toast, #boss-bar, .title-crest, .title-btn {
+  border: 1px solid #dfb96e;
+  border-radius: 3px;
+  background: linear-gradient(110deg,#152621f2,#241916e6);
+  box-shadow: inset 0 0 0 2px #241b18aa, 0 2px 6px #100f0a66;
+}
+.hp-box { min-width:150px; padding:4px 7px; }
+.bar-track { border-radius:0; }
+.hp-fill { background:linear-gradient(#ff9271,#d34134 50%,#92232d); }
+.pwr-fill { background:linear-gradient(#f7df8a,#bf8334); }
+.hud-pills { gap:0; padding:2px 5px; background:#1b1816bb; width:fit-content; }
+.pill { border:0; background:none; padding:0 5px; color:#fff1cf; font: bold 11px Georgia,serif; }
+.pill + .pill { border-left:1px solid #bea36d88; border-radius:0; }
+.gold-pill {color:#ffd579;}
+.zone-badge,#toast,.title-btn,.dialog-header,#dialog-text {font-family:Georgia,serif;}
+.zone-badge {font-size:13px; padding:5px 10px;}
+.title-crest {padding:8px 34px 11px;}
+.title-crest h1 {letter-spacing:.13em;}
+.title-crest p {font:italic 15px Georgia,serif; color:#f6dfa3;}
+.title-btn.primary {background:linear-gradient(#346558,#193b32);}
+.act-btn, #stick-base {
+  background: radial-gradient(ellipse at 42% 25%,#39331e66,#211812a6);
+  border: 2px solid #f4d893aa;
+  box-shadow:inset 0 0 0 2px #35231166, 0 2px 4px #160e0a55;
+}
+.act-btn {font:bold 10px Georgia,serif;color:#fff4d7;text-shadow:0 1px 3px #160c08;gap:2px;}
+.btn-atk {width:78px;height:78px;font-size:12px;border-color:#ffeab3df;}
+.btn-atk small {display:none;}
+.act-btn::before {
+  content:"";width:22px;height:22px;background:#fff2cf;mask:var(--glyph) center/contain no-repeat;
+}
+.btn-atk {--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M29 2l-1 7L15 22l-5-5L23 3zm-24 13l12 12 3-3L8 12zm3 6l3 3-6 6-3-3z'/%3E%3C/svg%3E");}
+.btn-atk::before {width:32px;height:32px;}
+.btn-atk.context-interact::before {display:none;}
+.btn-atk.context-interact small {display:block;}
+.btn-dodge {--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 5h7l11 11L9 27H2l11-11zm12 0h7l11 11-11 11h-7l11-11z'/%3E%3C/svg%3E");}
+.btn-ring {--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' stroke='black' fill='none' stroke-width='3'/%3E%3Cpath d='M16 8l5 8-5 8-5-8zM12 2h8v5h-8zM12 25h8v5h-8z'/%3E%3C/svg%3E");}
+.btn-swap {--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 8h19V3l9 8-9 7v-5H2zm28 16H11v5l-9-8 9-7v5h19z'/%3E%3C/svg%3E");}
+.act-btn.pressed {background:#815425ca;}
+.btn-atk.ready {box-shadow:0 0 15px #8df9ff,inset 0 0 12px #9df9ff;border-color:#cff;}
+#stick-knob {background:radial-gradient(circle at 38% 30%, #fff3ccbd,#d7af62ab);border:1px solid #ffe4a0;}
+#hud.clear-left .hud-left {position:absolute;left:50%;transform:translateX(-50%);}
+#hud.clear-left .hud-right {margin-left:auto;}
+#hud.clear-center .hud-left {position:fixed;top:auto;bottom:8px;}
+#hud.clear-center[data-zone="sanctum"] .hud-left {bottom:58px;}
+#hud.clear-right .zone-badge, #hud[data-zone="sanctum"] .zone-badge {visibility:hidden;}
+#hud.clear-right .mini-btn {opacity:.45;}
+#btn-cluster.see-through .act-btn:not(.pressed):not(.ready), #stick-zone.see-through #stick-base {opacity:.40;}
+#btn-cluster.see-through .act-btn.context-interact {opacity:.8;}
+@media(max-width:750px){
+  #boss-bar {width:calc(100vw - 368px);min-width:215px;bottom:6px;padding:3px 4px;}
+  .boss-name {font-size:11px;}
+  .boss-track {height:6px;}
+  #hud.clear-left .zone-badge {visibility:hidden;}
+}

@@ -18,7 +18,7 @@
     <div id="title-overlay" hidden>
       <div class="title-crest">
         <h1>BELLVALE</h1>
-        <p>Village, Sunlit Meadow &amp; Mossy Bell Brook</p>
+        <p>The Lost Sanctuary</p>
       </div>
       <div class="title-btns">
         <button id="btn-continue" class="title-btn primary" hidden>Continue</button>
@@ -94,7 +94,7 @@
   <script src="./vendor/phaser.min.js"></script>
   <script type="module" src="./src/main.js"></script>
 
-  <div id="sw-badge" style="position:fixed;top:6px;right:8px;z-index:45;font:700 10px/1.2 sans-serif;color:#f5e6bf;background:rgba(36,22,20,.76);border:1px solid #b58d4d;border-radius:4px;padding:2px 6px;pointer-events:none;">v 508f6a6</div>
+  <div id="sw-badge" style="position:fixed;top:6px;right:8px;z-index:45;font:700 10px/1.2 sans-serif;color:#f5e6bf;background:rgba(36,22,20,.76);border:1px solid #b58d4d;border-radius:4px;padding:2px 6px;pointer-events:none;">v 6fbdbcb</div>
   <script>
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
@@ -102,7 +102,7 @@
         reg.addEventListener('updatefound', () => {
           const nw = reg.installing;
           if (!nw) return;
-          if (badge) { badge.style.display = ''; badge.textContent = 'Updating…'; }
+          if (badge && navigator.serviceWorker.controller) { badge.style.display = ''; badge.textContent = 'Updating…'; }
           nw.addEventListener('statechange', () => {
             if (nw.state === 'installed' && navigator.serviceWorker.controller) {
               if (badge) {
@@ -118,7 +118,11 @@
         });
         document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
       }).catch(() => {});
-      navigator.serviceWorker.addEventListener('controllerchange', () => location.reload());
+      let controlled = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (controlled) location.reload();
+        controlled = true;
+      });
     }
   </script>
 </body>

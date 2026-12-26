@@ -199,7 +199,7 @@ export function getHeroStats(state) {
  * - Whip: flips upright Shell Beetles (exposing belly), hits distant bell switches, deals light damage.
  * - Charge Strike: 2.2x damage on exposed targets & staggers heavy Bruisers; still bounces off Boss Phase 1 shell (pillar required).
  */
-export function resolvePlayerHit({ state, weaponId, powerRatio, isCharged, target }) {
+export function resolvePlayerHit({ state, weaponId, powerRatio, isCharged, target, combo=0, counter=false }) {
   const lv = levelForXp(state.xp);
   const weapon = WEAPONS[weaponId] || WEAPONS.rustic_sword;
   const baseAtk = weapon.atk + lv.bonusAtk;
@@ -225,7 +225,7 @@ export function resolvePlayerHit({ state, weaponId, powerRatio, isCharged, targe
     };
   }
 
-  // Shell Beetle upright: normal sword & charge clink off; ONLY Whip flips it!
+  // Only the whip flips the shell. A precisely timed riposte can hit the exposed legs.
   if (target.kind === 'beetle' && !target.flipped) {
     if (weapon.kind === 'whip') {
       return {
@@ -236,12 +236,8 @@ export function resolvePlayerHit({ state, weaponId, powerRatio, isCharged, targe
         reason: 'whip_flip',
       };
     }
-    return {
-      damage: 0,
-      bounced: true,
-      flipped: false,
-      staggered: false,
-      reason: 'beetle_shell',
+    if (!counter) return {
+      damage: 0, bounced: true, flipped: false, staggered: false, reason: 'beetle_shell',
     };
   }
 
@@ -266,6 +262,10 @@ export function resolvePlayerHit({ state, weaponId, powerRatio, isCharged, targe
     staggered = true;
   }
 
+  // Chaining trades recovery for a stronger third cut. Shell checks above still apply.
+  if (counter) powerMult = 1.4;
+  else if (!isCharged && weapon.kind==='sword' && combo===2) powerMult=1;
+  else if (!isCharged && weapon.kind==='sword' && combo===3) powerMult=1.25;
   const raw = baseAtk * powerMult * vulnMult;
   const damage = Math.max(1, Math.round(raw));
 

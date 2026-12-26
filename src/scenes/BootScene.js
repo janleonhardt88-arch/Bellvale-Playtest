@@ -5,6 +5,12 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload() {
+    for (const move of ['run','cut','roll','lash','thrust','heavy','guard','stride']) {
+      for (const armour of ['tunic','bronze']) {
+        const key = move+'_'+armour;
+        this.load.spritesheet(key,'./assets/sprites/'+key+'.png',{frameWidth:144,frameHeight:112});
+      }
+    }
     for (const [name, size] of [['bruiser',80],['mossbell_boss',112]]) {
       this.load.spritesheet(name, './assets/sprites/'+name+'.png', {frameWidth:size,frameHeight:size});
     }
@@ -78,7 +84,7 @@ export class BootScene extends Phaser.Scene {
     this.anims.create({
       key: 'slime_hop',
       frames: [{ key: 'slime', frame: 1 }, { key: 'slime', frame: 2 }, { key: 'slime', frame: 3 }],
-      frameRate: 7,
+      frameRate: 9,
       repeat: 0,
     });
 

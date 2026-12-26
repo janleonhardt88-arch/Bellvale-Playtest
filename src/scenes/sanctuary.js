@@ -20,10 +20,15 @@ function aim(e, h) {
 
 function track(scene, e) {
   const g = scene.warning;
-  const length = boss(e) ? 490 : 236;
+  const edge = (pos,dir,lo,hi) => Math.abs(dir)<.0001 ? Infinity : ((dir>0?hi:lo)-pos)/dir;
+  const length = boss(e) ? Math.min(edge(e.x,e.ax,318,706),edge(e.y,e.ay,238,418)) : 236;
   const x = e.x + e.ax*length, y = e.y + e.ay*length;
   g.lineStyle(boss(e) ? 48 : 30, 0x991b17, .24).lineBetween(e.x,e.y,x,y);
   g.lineStyle(3, e.mode === 'lock' ? 0xffe6a3 : 0xe34929, .96).lineBetween(e.x,e.y,x,y);
+  if(e.mode==='lock' && e.clock<.19) {
+    g.lineStyle(6,0xfffdcd,.92).lineBetween(e.x,e.y,x,y);
+    g.lineStyle(2,0xffffff,1).strokeCircle(e.x,e.y,32);
+  }
 }
 
 function impact(scene, e, p) {
@@ -49,7 +54,8 @@ function impact(scene, e, p) {
 function resonance(scene, e, dt, d) {
   const g = scene.warning;
   if (e.clock <= 0) {
-    e.rings.push({r:0, spent:false});
+    e.rings.push({r:0, spent:!!e.evadedPulse});
+    e.evadedPulse=false;
     scene.soundEngine.playSfx('wave');
     enter(e, 'pulse', e.hp > 48 ? 2.45 : 1.65);
   }
@@ -108,7 +114,10 @@ export function stepHeavy(scene,e,dt) {
   if (e.mode === 'watch') {
     if (big || d < 245) {
       aim(e,h);
-      if (e.clock <= 0) enter(e,'aim',big ? 1.45 : .68);
+      if (e.clock <= 0) {
+        e.evadedDash=false;
+        enter(e,'aim',big ? 1.45 : .68);
+      }
     }
   } else if (e.mode === 'aim' || e.mode === 'lock') {
     if (e.mode === 'aim') aim(e,h);
@@ -131,7 +140,7 @@ export function stepHeavy(scene,e,dt) {
       scene._moveEntity(e,step*e.ax,step*e.ay,14);
       if (e.clock<=0) enter(e,'watch',1.15);
     }
-    hit = e.mode==='dash' && d < (big ? 38 : 28);
+    hit = !e.evadedDash && e.mode==='dash' && d < (big ? 38 : 28);
   } else if (e.mode === 'return') {
     const tx = e.homeX, ty = e.phase === 2 ? 326 : e.homeY;
     const oldX = e.x;
