@@ -1,0 +1,36 @@
+{
+  "cellWidth": 80,
+  "cellHeight": 64,
+  "pivotX": 40,
+  "pivotY": 58,
+  "frames": {
+    "walk_side_0": {
+      "index": 0,
+      "col": 0,
+      "row": 0,
+      "action": "walk",
+      "dir": "side"
+    },
+    "walk_down_0": {
+      "index": 1,
+      "col": 1,
+      "row": 0,
+      "action": "walk",
+      "dir": "down"
+    },
+    "flipped_0": {
+      "index": 2,
+      "col": 2,
+      "row": 0,
+      "action": "flipped",
+      "dir": "down"
+    },
+    "flipped_1": {
+      "index": 3,
+      "col": 3,
+      "row": 0,
+      "action": "flipped",
+      "dir": "down"
+    }
+  }
+}

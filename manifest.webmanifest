@@ -1,0 +1,10 @@
+{
+  "name": "Bellvale",
+  "short_name": "Bellvale",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#25331e",
+  "theme_color": "#2d3c24",
+  "icons": []
+}

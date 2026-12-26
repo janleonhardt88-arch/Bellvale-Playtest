@@ -1,0 +1,191 @@
+{
+  "cellWidth": 112,
+  "cellHeight": 96,
+  "pivotX": 56,
+  "pivotY": 86,
+  "heroHeight": 58,
+  "frames": {
+    "idle_down_0": {
+      "index": 0,
+      "col": 0,
+      "row": 0,
+      "action": "idle",
+      "dir": "down"
+    },
+    "idle_side_0": {
+      "index": 1,
+      "col": 1,
+      "row": 0,
+      "action": "idle",
+      "dir": "side"
+    },
+    "idle_up_0": {
+      "index": 2,
+      "col": 2,
+      "row": 0,
+      "action": "idle",
+      "dir": "up"
+    },
+    "walk_side_0": {
+      "index": 3,
+      "col": 3,
+      "row": 0,
+      "action": "walk",
+      "dir": "side"
+    },
+    "walk_side_1": {
+      "index": 4,
+      "col": 4,
+      "row": 0,
+      "action": "walk",
+      "dir": "side"
+    },
+    "walk_side_2": {
+      "index": 5,
+      "col": 5,
+      "row": 0,
+      "action": "walk",
+      "dir": "side"
+    },
+    "walk_side_3": {
+      "index": 6,
+      "col": 6,
+      "row": 0,
+      "action": "walk",
+      "dir": "side"
+    },
+    "walk_down_0": {
+      "index": 7,
+      "col": 7,
+      "row": 0,
+      "action": "walk",
+      "dir": "down"
+    },
+    "walk_down_1": {
+      "index": 8,
+      "col": 0,
+      "row": 1,
+      "action": "walk",
+      "dir": "down"
+    },
+    "walk_down_2": {
+      "index": 9,
+      "col": 1,
+      "row": 1,
+      "action": "walk",
+      "dir": "down"
+    },
+    "walk_down_3": {
+      "index": 10,
+      "col": 2,
+      "row": 1,
+      "action": "walk",
+      "dir": "down"
+    },
+    "walk_up_0": {
+      "index": 11,
+      "col": 3,
+      "row": 1,
+      "action": "walk",
+      "dir": "up"
+    },
+    "walk_up_1": {
+      "index": 12,
+      "col": 4,
+      "row": 1,
+      "action": "walk",
+      "dir": "up"
+    },
+    "walk_up_2": {
+      "index": 13,
+      "col": 5,
+      "row": 1,
+      "action": "walk",
+      "dir": "up"
+    },
+    "walk_up_3": {
+      "index": 14,
+      "col": 6,
+      "row": 1,
+      "action": "walk",
+      "dir": "up"
+    },
+    "windup_side": {
+      "index": 15,
+      "col": 7,
+      "row": 1,
+      "action": "sword",
+      "dir": "side"
+    },
+    "sword_side": {
+      "index": 16,
+      "col": 0,
+      "row": 2,
+      "action": "sword",
+      "dir": "side"
+    },
+    "sword_down": {
+      "index": 17,
+      "col": 1,
+      "row": 2,
+      "action": "sword",
+      "dir": "down"
+    },
+    "sword_up": {
+      "index": 18,
+      "col": 2,
+      "row": 2,
+      "action": "sword",
+      "dir": "up"
+    },
+    "victory": {
+      "index": 19,
+      "col": 3,
+      "row": 2,
+      "action": "victory",
+      "dir": "down"
+    },
+    "whip_side": {
+      "index": 20,
+      "col": 4,
+      "row": 2,
+      "action": "whip",
+      "dir": "side"
+    },
+    "whip_down": {
+      "index": 21,
+      "col": 5,
+      "row": 2,
+      "action": "whip",
+      "dir": "down"
+    },
+    "dodge_side": {
+      "index": 22,
+      "col": 6,
+      "row": 2,
+      "action": "dodge",
+      "dir": "side"
+    },
+    "hurt_side": {
+      "index": 23,
+      "col": 7,
+      "row": 2,
+      "action": "hurt",
+      "dir": "side"
+    }
+  },
+  "whipAnchors": {
+    "side": [
+      80,
+      58
+    ],
+    "down": [
+      52,
+      78
+    ],
+    "up": [
+      64,
+      46
+    ]
+  }
+}
