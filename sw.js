@@ -1,6 +1,6 @@
-// Bellvale diff-aware Service Worker (v 6fbdbcbd2a)
+// Bellvale diff-aware Service Worker (v 0c31734080)
 const CACHE_PREFIX = 'bv:' + self.registration.scope + ':';
-const CACHE_NAME = CACHE_PREFIX + '6fbdbcbd2a';
+const CACHE_NAME = CACHE_PREFIX + '0c31734080';
 const ASSET_MANIFEST = {
   "./assets/audio/brook.wav": "215c2f95",
   "./assets/audio/meadow.wav": "9a6cb595",
@@ -65,7 +65,7 @@ const ASSET_MANIFEST = {
   "./assets/sprites/thrust_bronze.png": "94ae96da",
   "./assets/sprites/thrust_tunic.png": "334805c0",
   "./index.html": "59b19f56",
-  "./manifest.webmanifest": "1e1b7e67",
+  "./manifest.webmanifest": "5c2b2db1",
   "./src/core/rng.js": "b66b0f7b",
   "./src/core/rules.js": "f9d6a376",
   "./src/core/save.js": "835da9d3",
@@ -75,12 +75,12 @@ const ASSET_MANIFEST = {
   "./src/engine/input.js": "eb5dffcd",
   "./src/engine/ringMenu.js": "51f0d36c",
   "./src/engine/scale.js": "1a5bc858",
-  "./src/main.js": "8832d293",
+  "./src/main.js": "f0ceb041",
   "./src/scenes/BootScene.js": "3d1ab870",
   "./src/scenes/encounter.js": "d8850f44",
   "./src/scenes/GameScene.js": "99f9fd64",
   "./src/scenes/sanctuary.js": "225833bf",
-  "./src/scenes/TitleScene.js": "5c565318",
+  "./src/scenes/TitleScene.js": "6eaa24ab",
   "./styles.css": "f752da67",
   "./vendor/phaser.min.js": "e92ddef1",
   "./vendor/PHASER_LICENSE.txt": "080f3d55"

@@ -1,6 +1,19 @@
 // Warm sunlit SNES Title Screen over live Bellvale Village vista (native DOM buttons for rock-solid touch & mouse!).
 import { hasSave } from '../core/save.js';
 
+async function enterFullscreen() {
+  if (document.fullscreenElement || document.webkitFullscreenElement ||
+      matchMedia('(display-mode: fullscreen)').matches) return;
+  // Keep the DOM controls and the canvas together. Request during the launch gesture.
+  const root = document.documentElement;
+  try {
+    if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' });
+    else root.webkitRequestFullscreen?.();
+  } catch {
+    // A browser can deny fullscreen. The adventure still starts in the tab.
+  }
+}
+
 export class TitleScene extends Phaser.Scene {
   constructor() {
     super('TitleScene');
@@ -38,6 +51,7 @@ export class TitleScene extends Phaser.Scene {
       this._launched = true;
       if (overlay) overlay.hidden = true;
       sound.unlock();
+      void enterFullscreen();
       sound.playSfx('bell');
       this.scene.start('GameScene', { newGame });
     };

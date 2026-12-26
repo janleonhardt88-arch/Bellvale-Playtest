@@ -46,5 +46,7 @@ function applyIntegerViewport() {
 }
 
 window.addEventListener('resize', applyIntegerViewport);
+document.addEventListener('fullscreenchange', applyIntegerViewport);
+document.addEventListener('webkitfullscreenchange', applyIntegerViewport);
 game.events.once('ready', applyIntegerViewport);
 setTimeout(applyIntegerViewport, 50);
