@@ -48,9 +48,3 @@ export function roadEnd(side,at) {
   if(side==='south')return [at,606];
   return [side==='west'?32:992,at];
 }
-
-export function arrival(side,x,y) {
-  if(side==='north')return [x,554];
-  if(side==='south')return [x,161];
-  return [side==='west'?920:104,y];
-}

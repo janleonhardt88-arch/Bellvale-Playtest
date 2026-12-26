@@ -14,7 +14,8 @@ import {
   ENEMY_DEFS,
 } from '../core/rules.js';
 import { ZONES, getNpcDialogue } from '../core/worldData.js';
-import { openRoads, splitBorder, roadEnd, arrival } from '../core/roads.js';
+import { Landscape, connections } from './landscape.js';
+import { openRoads, splitBorder, roadEnd } from '../core/roads.js';
 import { marker, objectives, landscapes } from '../core/trail.js';
 import { createRng } from '../core/rng.js';
 import { saveGame, loadGame } from '../core/save.js';
@@ -48,7 +49,7 @@ export class GameScene extends Phaser.Scene {
     this.interactCooldown = 0;
     this.promptMuteTimer = 0;
 
-    this.worldGroup = this.add.group();
+    this.landscape=new Landscape(this);
     this.shadowGfx = this.add.graphics().setDepth(5);
     this.warning = this.add.graphics().setDepth(6);
     this.focus = this.add.graphics().setDepth(7);
@@ -96,7 +97,7 @@ export class GameScene extends Phaser.Scene {
     this.particles = [];
     this.floaters = [];
     this.hitstop = 0;
-    this.transitionLock = false;
+    this.cameras.main.removeBounds().stopFollow();
 
     this.cameras.main.setRoundPixels(true);
     this.scale.on('resize', this._frameHero, this);
@@ -157,24 +158,174 @@ export class GameScene extends Phaser.Scene {
   }
 
   _frameHero() {
-    if (!this.zone) return;
-    const cam = this.cameras.main;
-    if (this.zone.id === 'sanctum') {
-      cam.stopFollow().centerOn(512, 320);
-      return;
+    if(this.zone) this.landscape.frame(true);
+  }
+
+  _buildRoom(z) {
+    const zoneId=z.id;
+    const room={zone:z,mapW:z.width,mapH:z.height,worldGroup:this.add.group()};
+    // Ground map
+    room.ground = this.add.image(0, 0, z.mapKey).setOrigin(0, 0).setDepth(0);
+    room.worldGroup.add(room.ground);
+
+    // Colliders (skip bridge blocker if bridge is lowered!)
+    room.roads=openRoads(z,this.state).map(r=>({...r}));
+    this._drawRoads(room);
+    room.solids = [];
+    for (const s of z.solids) {
+      if (s.bridgeBlocker && this.state.flags.bridgeLowered) continue;
+      room.solids.push(...splitBorder(s,room.roads));
     }
-    // Keep room below the player even on short landscape viewports.
-    const lead = this.zone.id === 'village' ? Math.round(cam.height * 0.20) : 18;
-    cam.startFollow(this.hero.sprite, true, .14, .14, 0, lead)
-      .centerOn(this.hero.x, this.hero.y - lead);
+
+    // Drawbridge in Mossy Bell Brook
+    room.bridgeSprite = null;
+    if (z.bridge) {
+      const tex = this.state.flags.bridgeLowered ? 'prop_bridge_open' : 'prop_bridge_closed';
+      room.bridgeSprite = this.add.image(z.bridge.x, z.bridge.y, tex).setOrigin(0.5, 0.5).setDepth(4);
+      room.worldGroup.add(room.bridgeSprite);
+    }
+
+    // Organic y-sorted props
+    room.props = [];
+    room.belfryProp = null;
+    room.bridgeSwitch = null;
+    for (const p of z.props) {
+      let texKey = `prop_${p.key}`;
+      if (p.key === 'belfry') {
+        texKey = this.state.flags.returnedLostBell ? 'prop_belfry_bell' : 'prop_belfry_empty';
+      }
+      const spr = this.add.image(p.x, p.y, texKey).setOrigin(0.5, 0.88).setDepth(p.y);
+      room.worldGroup.add(spr);
+      const obj = { ...p, sprite: spr, ringCooldown: 0 };
+      if (p.solid) {
+        const s = p.solid;
+        room.solids.push({ x: p.x - s.rx, y: p.y + s.oy - s.ry, w: s.rx * 2, h: s.ry * 2 });
+      }
+      if (p.key === 'belfry') room.belfryProp = obj;
+      if (p.isBridgeSwitch) room.bridgeSwitch = obj;
+      room.props.push(obj);
+    }
+
+    // Cuttable wild bushes
+    room.bushes = [];
+    for (const b of z.bushes) {
+      const spr = this.add.image(b.x, b.y, 'prop_bush_full').setOrigin(0.5, 0.88).setDepth(b.y);
+      room.worldGroup.add(spr);
+      room.bushes.push({ x: b.x, y: b.y, cut: false, sprite: spr });
+    }
+
+    // Treasure chests
+    room.chests = [];
+    for (const c of z.chests) {
+      const opened = !!this.state.openedChests[c.id];
+      const spr = this.add.image(c.x, c.y, opened ? 'prop_chest_open' : 'prop_chest_closed')
+        .setOrigin(0.5, 0.88).setDepth(c.y);
+      room.worldGroup.add(spr);
+      room.solids.push({ x: c.x - 15, y: c.y - 16, w: 30, h: 16 });
+      room.chests.push({ ...c, opened, sprite: spr });
+    }
+
+    // Lost Village Bell heirloom pickup (Mossy Bell Brook east fern nook!)
+    room.lostBell = null;
+    if (z.lostBell && !this.state.flags.foundLostBell && !this.state.flags.returnedLostBell) {
+      const spr = this.add.image(z.lostBell.x, z.lostBell.y, 'prop_lost_bell').setOrigin(0.5, 0.85).setDepth(z.lostBell.y);
+      room.worldGroup.add(spr);
+      room.lostBell = { x: z.lostBell.x, y: z.lostBell.y, picked: false, sprite: spr, phase: 0 };
+    }
+
+    // Living reactive NPCs
+    room.npcs = [];
+    for (const n of z.npcs) {
+      const spr = this.add.sprite(n.x, n.y, n.sprite, 0).setOrigin(0.5, 66 / 72).setDepth(n.y);
+      spr.anims.play(`${n.sprite}_idle`);
+      room.worldGroup.add(spr);
+      const key=marker(n.id,this.state);
+      const badge = this.add.image(n.x,n.y-83,'prop_'+(key||'quest')).setDepth(805).setVisible(!!key);
+      room.worldGroup.add(badge);
+      room.npcs.push({
+        badge,
+        ...n,
+        curX: n.x,
+        curY: n.y,
+        patrolIdx: 0,
+        pauseTimer: 1.5,
+        sprite: spr,
+      });
+    }
+
+    // Non-hostile living wildlife (village cat, songbirds, brook frogs)
+    room.critters = [];
+    for (const cr of z.critters) {
+      const tex = `critter_${cr.kind}`;
+      const spr = this.add.sprite(cr.x, cr.y, tex, 0).setOrigin(0.5, 0.85).setDepth(cr.y);
+      if (cr.kind === 'cat') spr.anims.play('cat_idle');
+      room.worldGroup.add(spr);
+      room.critters.push({
+        ...cr,
+        homeX: cr.x,
+        homeY: cr.y,
+        vx: 0,
+        vy: 0,
+        timer: 1 + this.rng.next() * 2,
+        sprite: spr,
+      });
+    }
+
+    // Enemies (respawn fresh on zone re-entry for natural Mana grinding!)
+    room.enemies = [];
+    for (const e of z.enemies) {
+      room.enemies.push(this._spawnEnemy(e.kind, e.x, e.y, room.worldGroup));
+    }
+    if(zoneId==='grave' && !this.state.openedChests.grave) {
+      const leader=room.enemies[0];
+      leader.alphaWolf=true;
+      leader.hp=leader.maxHp=44;
+      leader.sprite.setScale(1.35);
+
+    }
+
+    // Floating warm sunlit pollen motes
+    room.motes = [];
+    for (let i = 0; i < 28; i++) {
+      room.motes.push({
+        x: this.rng.next() * room.mapW,
+        y: this.rng.next() * room.mapH,
+        vx: 4 + this.rng.next() * 7,
+        phase: this.rng.next() * Math.PI * 2,
+      });
+    }
+
+    room.links=connections(room);
+    return room;
   }
 
   loadZone(zoneId, spawnX, spawnY, doSave = true) {
-    const z = ZONES[zoneId];
-    if (!z) return;
+    const z=ZONES[zoneId];
+    if(!z) return;
+    this.landscape.clearNeighbor();
+    this.worldGroup?.destroy(true);
+    Object.assign(this,this._buildRoom(z));
+    // Place hero & camera
+    this.hero.x = spawnX;
+    this.hero.y = spawnY;
+    this.hero.state = 'idle';
+    Object.assign(this.hero,{queue:null, combo:0, chainTime:0, counterTime:0, rollGrace:0, rollRest:0, invuln:0});
+    this.hero.charging = false;
+    this.hero.charge = 0;
+    this._syncHeroTexture();
+    this._placeHeroSprite();
 
-    // Clear previous zone world objects
-    this.worldGroup.clear(true, true);
+    this._enterRoom(spawnX,spawnY,doSave);
+    this._frameHero();
+  }
+
+  _enterRoom(spawnX,spawnY,doSave) {
+    const z=this.zone, zoneId=z.id;
+    this.blockedRoad=false;
+    this.hero.counterTarget=null;
+    this.hero.counterTime=0;
+    this.hero.counter=false;
+    this.hero.queue=null;
     this.focus.clear();
     this.surface.clear();
     this.target=null;
@@ -190,159 +341,11 @@ export class GameScene extends Phaser.Scene {
     this.particles = [];
     this.whipFx = null;
 
-    this.zone = z;
     this.state.zone = zoneId;
     if (zoneId==='coast') this.state.flags.ferry=true;
     this.state.spawnX = spawnX;
     this.state.spawnY = spawnY;
-    this.mapW = z.width;
-    this.mapH = z.height;
-
     if (doSave) saveGame(this.state);
-
-    // Ground map
-    const bg = this.add.image(0, 0, z.mapKey).setOrigin(0, 0).setDepth(0);
-    this.worldGroup.add(bg);
-
-    // Colliders (skip bridge blocker if bridge is lowered!)
-    this.roads=openRoads(z,this.state).map(r=>({...r}));
-    this._drawRoads();
-    this.solids = [];
-    for (const s of z.solids) {
-      if (s.bridgeBlocker && this.state.flags.bridgeLowered) continue;
-      this.solids.push(...splitBorder(s,this.roads));
-    }
-
-    // Drawbridge in Mossy Bell Brook
-    this.bridgeSprite = null;
-    if (z.bridge) {
-      const tex = this.state.flags.bridgeLowered ? 'prop_bridge_open' : 'prop_bridge_closed';
-      this.bridgeSprite = this.add.image(z.bridge.x, z.bridge.y, tex).setOrigin(0.5, 0.5).setDepth(4);
-      this.worldGroup.add(this.bridgeSprite);
-    }
-
-    // Organic y-sorted props
-    this.props = [];
-    this.belfryProp = null;
-    this.bridgeSwitch = null;
-    for (const p of z.props) {
-      let texKey = `prop_${p.key}`;
-      if (p.key === 'belfry') {
-        texKey = this.state.flags.returnedLostBell ? 'prop_belfry_bell' : 'prop_belfry_empty';
-      }
-      const spr = this.add.image(p.x, p.y, texKey).setOrigin(0.5, 0.88).setDepth(p.y);
-      this.worldGroup.add(spr);
-      const obj = { ...p, sprite: spr, ringCooldown: 0 };
-      if (p.solid) {
-        const s = p.solid;
-        this.solids.push({ x: p.x - s.rx, y: p.y + s.oy - s.ry, w: s.rx * 2, h: s.ry * 2 });
-      }
-      if (p.key === 'belfry') this.belfryProp = obj;
-      if (p.isBridgeSwitch) this.bridgeSwitch = obj;
-      this.props.push(obj);
-    }
-
-    // Cuttable wild bushes
-    this.bushes = [];
-    for (const b of z.bushes) {
-      const spr = this.add.image(b.x, b.y, 'prop_bush_full').setOrigin(0.5, 0.88).setDepth(b.y);
-      this.worldGroup.add(spr);
-      this.bushes.push({ x: b.x, y: b.y, cut: false, sprite: spr });
-    }
-
-    // Treasure chests
-    this.chests = [];
-    for (const c of z.chests) {
-      const opened = !!this.state.openedChests[c.id];
-      const spr = this.add.image(c.x, c.y, opened ? 'prop_chest_open' : 'prop_chest_closed')
-        .setOrigin(0.5, 0.88).setDepth(c.y);
-      this.worldGroup.add(spr);
-      this.solids.push({ x: c.x - 15, y: c.y - 16, w: 30, h: 16 });
-      this.chests.push({ ...c, opened, sprite: spr });
-    }
-
-    // Lost Village Bell heirloom pickup (Mossy Bell Brook east fern nook!)
-    this.lostBell = null;
-    if (z.lostBell && !this.state.flags.foundLostBell && !this.state.flags.returnedLostBell) {
-      const spr = this.add.image(z.lostBell.x, z.lostBell.y, 'prop_lost_bell').setOrigin(0.5, 0.85).setDepth(z.lostBell.y);
-      this.worldGroup.add(spr);
-      this.lostBell = { x: z.lostBell.x, y: z.lostBell.y, picked: false, sprite: spr, phase: 0 };
-    }
-
-    // Living reactive NPCs
-    this.npcs = [];
-    for (const n of z.npcs) {
-      const spr = this.add.sprite(n.x, n.y, n.sprite, 0).setOrigin(0.5, 66 / 72).setDepth(n.y);
-      spr.anims.play(`${n.sprite}_idle`);
-      this.worldGroup.add(spr);
-      const badge = this.add.image(n.x,n.y-83,'prop_quest').setDepth(805);
-      this.worldGroup.add(badge);
-      this.npcs.push({
-        badge,
-        ...n,
-        curX: n.x,
-        curY: n.y,
-        patrolIdx: 0,
-        pauseTimer: 1.5,
-        sprite: spr,
-      });
-    }
-
-    // Non-hostile living wildlife (village cat, songbirds, brook frogs)
-    this.critters = [];
-    for (const cr of z.critters) {
-      const tex = `critter_${cr.kind}`;
-      const spr = this.add.sprite(cr.x, cr.y, tex, 0).setOrigin(0.5, 0.85).setDepth(cr.y);
-      if (cr.kind === 'cat') spr.anims.play('cat_idle');
-      this.worldGroup.add(spr);
-      this.critters.push({
-        ...cr,
-        homeX: cr.x,
-        homeY: cr.y,
-        vx: 0,
-        vy: 0,
-        timer: 1 + this.rng.next() * 2,
-        sprite: spr,
-      });
-    }
-
-    // Enemies (respawn fresh on zone re-entry for natural Mana grinding!)
-    this.enemies = [];
-    for (const e of z.enemies) {
-      this.enemies.push(this._spawnEnemy(e.kind, e.x, e.y));
-    }
-    if(zoneId==='grave' && !this.state.openedChests.grave) {
-      const leader=this.enemies[0];
-      leader.alphaWolf=true;
-      leader.hp=leader.maxHp=44;
-      leader.sprite.setScale(1.35);
-      this.hud.setBossBar(true,'The Crown Hound',1);
-    }
-
-    // Floating warm sunlit pollen motes
-    this.motes = [];
-    for (let i = 0; i < 28; i++) {
-      this.motes.push({
-        x: this.rng.next() * this.mapW,
-        y: this.rng.next() * this.mapH,
-        vx: 4 + this.rng.next() * 7,
-        phase: this.rng.next() * Math.PI * 2,
-      });
-    }
-
-    // Place hero & camera
-    this.hero.x = spawnX;
-    this.hero.y = spawnY;
-    this.hero.state = 'idle';
-    Object.assign(this.hero,{queue:null, combo:0, chainTime:0, counterTime:0, rollGrace:0, rollRest:0, invuln:0});
-    this.hero.charging = false;
-    this.hero.charge = 0;
-    this._syncHeroTexture();
-    this._placeHeroSprite();
-
-    this.cameras.main.setBounds(0, 0, this.mapW, this.mapH);
-    this._frameHero();
-    this.cameras.main.fadeIn(220, 24, 30, 20);
 
     // Switch per-zone short SNES music loop cleanly
     this.soundEngine.playZoneMusic(z.musicKey, z.musicUrl);
@@ -353,13 +356,13 @@ export class GameScene extends Phaser.Scene {
     else if(landscapes.includes(zoneId) && innerWidth<=740) this.hud.toast(z.name,1350);
   }
 
-  _spawnEnemy(kind, x, y) {
+  _spawnEnemy(kind, x, y, group=this.worldGroup) {
     const def = ENEMY_DEFS[kind];
     const tex = kind;
     const originY = kind === 'slime' ? 38/44 : .91;
     const spr = this.add.sprite(x, y, tex, 0).setOrigin(0.5, originY).setDepth(y);
     if (kind === 'slime') spr.anims.play('slime_idle');
-    this.worldGroup.add(spr);
+    group.add(spr);
     const enemy = {
       kind,
       x, y, homeX: x, homeY: y,
@@ -467,6 +470,7 @@ export class GameScene extends Phaser.Scene {
     this._clearSightlines();
     this._updatePrompt();
     this._checkPortals();
+    this.landscape.frame();
     this._renderShadows();
     this._renderFx(dt);
     this.hud.update(this.state, this.hero.power, this.hero.charge, this.zone.name);
@@ -1418,30 +1422,29 @@ export class GameScene extends Phaser.Scene {
     return r.side;
   }
 
-  _drawRoads() {
-    const id=this.zone.id;
+  _drawRoads(room) {
+    const id=room.zone.id;
     const material={quarry:'sand',coast:'sand',grave:'sand',ruins:'stone',ash:'stone',hollow:'stone',pass:'snow'}[id] || 'earth';
-    this.blockedRoad=false;
-    for(const r of this.roads) {
+    for(const r of room.roads) {
       const {side,at}=r;
       const [x,y]=roadEnd(side,at);
       const vertical=side==='south'||side==='north';
       const edgeX=vertical?at:side==='west'?0:1024;
       const edgeY=vertical?(side==='south'?640:0):at;
       const length=vertical?(id==='village'?254:345):530;
-      const path=this.add.image(edgeX,edgeY,'road_'+material).setOrigin(1,.5)
+      const path=r.path=this.add.image(edgeX,edgeY,'road_'+material).setOrigin(1,.5)
         .setDisplaySize(length,164).setAngle({east:0,west:180,north:-90,south:90}[side]).setDepth(1).setAlpha(.82);
-      this.worldGroup.add(path);
+      room.worldGroup.add(path);
       const label=this.add.text(vertical?x:side==='west'?96:928,vertical?(side==='north'?140:539):y-72,
         ZONES[r.toZone].name,{fontFamily:'Georgia',fontSize:'14px',color:'#ffeab1',stroke:'#271a0e',strokeThickness:4})
         .setOrigin(.5).setDepth(799).setVisible(false);
-      this.worldGroup.add(label);
+      room.worldGroup.add(label);
       r.label=label;
     }
   }
 
   _checkPortals() {
-    if (this.transitionLock) return;
+
     const h = this.hero;
     let blocked=false;
     for(const r of this.roads) {
@@ -1449,7 +1452,8 @@ export class GameScene extends Phaser.Scene {
       const vertical=r.side==='north'||r.side==='south';
       const offset=vertical?h.x-x:h.y-y;
       const remaining={west:h.x-x,east:x-h.x,north:h.y-y,south:y-h.y}[r.side];
-      r.label.setVisible(Math.abs(offset)<110 && remaining<210 && remaining>8);
+      const clear=Math.abs(r.label.x-h.x)>85 || Math.abs(r.label.y-(h.y-36))>49;
+      r.label.setVisible(clear && Math.abs(offset)<110 && remaining<210 && remaining>8);
       if(Math.abs(offset)>58 || remaining>0)continue;
       if(r.lock==='seals') {
         const missing=['hollow','ash','pass'].filter(id=>!this.state.openedChests[id]);
@@ -1460,21 +1464,14 @@ export class GameScene extends Phaser.Scene {
           continue;
         }
       }
-      if(r.toZone==='sanctum') {
-        this.loadZone('sanctum',512,419);
-        this.hud.toast('Lead the roll into both pillars. Dodge through waves.',3100);
-      } else {
-        const lane=r.at+Math.max(-48,Math.min(48,offset));
-        this.loadZone(r.toZone,...arrival(r.side,vertical?lane:h.x,vertical?h.y:lane));
-      }
+      this.landscape.cross(r);
+      if(r.toZone==='sanctum') this.hud.toast('Lead the roll into both pillars. Dodge through waves.',3100);
       return;
     }
     this.blockedRoad=blocked;
     for (const p of this.zone.portals) {
       if (h.x >= p.x && h.x <= p.x + p.w && h.y >= p.y && h.y <= p.y + p.h) {
-        this.transitionLock = true;
-        this.loadZone(p.toZone, p.toX, p.toY, true);
-        this.time.delayedCall(260, () => { this.transitionLock = false; });
+        this.landscape.cross(this.links.find(r=>r.toZone===p.toZone));
         return;
       }
     }

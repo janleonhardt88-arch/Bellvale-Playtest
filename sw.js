@@ -1,6 +1,6 @@
-// Bellvale diff-aware Service Worker (v 97803805e8)
+// Bellvale diff-aware Service Worker (v dbbc30f59f)
 const CACHE_PREFIX = 'bv:' + self.registration.scope + ':';
-const CACHE_NAME = CACHE_PREFIX + '97803805e8';
+const CACHE_NAME = CACHE_PREFIX + 'dbbc30f59f';
 const ASSET_MANIFEST = {
   "./assets/audio/brook.wav": "215c2f95",
   "./assets/audio/meadow.wav": "9a6cb595",
@@ -84,11 +84,11 @@ const ASSET_MANIFEST = {
   "./index.html": "9e0f6767",
   "./manifest.webmanifest": "5c2b2db1",
   "./src/core/rng.js": "b66b0f7b",
-  "./src/core/roads.js": "b78ebccc",
+  "./src/core/roads.js": "b0f30962",
   "./src/core/rules.js": "d2e5ce8c",
   "./src/core/save.js": "835da9d3",
   "./src/core/trail.js": "8a225c63",
-  "./src/core/worldData.js": "3e3693b3",
+  "./src/core/worldData.js": "22c0d38a",
   "./src/engine/audio.js": "3edf3893",
   "./src/engine/hud.js": "0209c206",
   "./src/engine/input.js": "eb5dffcd",
@@ -97,7 +97,8 @@ const ASSET_MANIFEST = {
   "./src/main.js": "f0ceb041",
   "./src/scenes/BootScene.js": "59d18cb3",
   "./src/scenes/encounter.js": "8169f262",
-  "./src/scenes/GameScene.js": "7f1b28d0",
+  "./src/scenes/GameScene.js": "bfb89852",
+  "./src/scenes/landscape.js": "c46e3b6d",
   "./src/scenes/sanctuary.js": "225833bf",
   "./src/scenes/TitleScene.js": "6eaa24ab",
   "./styles.css": "57047c17",

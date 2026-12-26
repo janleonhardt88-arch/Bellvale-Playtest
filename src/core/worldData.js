@@ -52,7 +52,7 @@ export const ZONES = {
       { kind: 'bird', x: 318, y: 452 },
     ],
     portals: [
-      { x: 970, y: 278, w: 54, h: 136, toZone: 'meadow', toX: 82, toY: 345 },
+      { x: 970, y: 278, w: 54, h: 136, toZone: 'meadow' },
     ],
   },
 
@@ -123,7 +123,7 @@ export const ZONES = {
       { kind: 'bird', x: 760, y: 466 },
     ],
     portals: [
-      { x: 0,   y: 278, w: 46, h: 136, toZone: 'village', toX: 936, toY: 345 },
+      { x: 0,   y: 278, w: 46, h: 136, toZone: 'village' },
       { x: 974, y: 258, w: 50, h: 136, toZone: 'brook',   toX: 84,  toY: 325 },
     ],
   },
@@ -186,7 +186,7 @@ export const ZONES = {
       { kind: 'bird', x: 654, y: 184 },
     ],
     portals: [
-      { x: 0, y: 258, w: 46, h: 136, toZone: 'meadow', toX: 938, toY: 325 },
+      { x: 0, y: 258, w: 46, h: 136, toZone: 'meadow' },
     ],
   },
 };
