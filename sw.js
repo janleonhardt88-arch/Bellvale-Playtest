@@ -1,6 +1,6 @@
-// Bellvale diff-aware Service Worker (v 0ffdba3395)
+// Bellvale diff-aware Service Worker (v 97803805e8)
 const CACHE_PREFIX = 'bv:' + self.registration.scope + ':';
-const CACHE_NAME = CACHE_PREFIX + '0ffdba3395';
+const CACHE_NAME = CACHE_PREFIX + '97803805e8';
 const ASSET_MANIFEST = {
   "./assets/audio/brook.wav": "215c2f95",
   "./assets/audio/meadow.wav": "9a6cb595",
@@ -68,6 +68,10 @@ const ASSET_MANIFEST = {
   "./assets/sprites/prop_skull.png": "e510c70e",
   "./assets/sprites/prop_tree_lush.png": "66aaa66a",
   "./assets/sprites/prop_turnin.png": "65f539ba",
+  "./assets/sprites/road_earth.png": "05d3c204",
+  "./assets/sprites/road_sand.png": "5498c1da",
+  "./assets/sprites/road_snow.png": "b5584610",
+  "./assets/sprites/road_stone.png": "91bf9fdb",
   "./assets/sprites/roll_bronze.png": "e2bff772",
   "./assets/sprites/roll_tunic.png": "cd4867a1",
   "./assets/sprites/run_bronze.png": "1f64e649",
@@ -80,19 +84,20 @@ const ASSET_MANIFEST = {
   "./index.html": "9e0f6767",
   "./manifest.webmanifest": "5c2b2db1",
   "./src/core/rng.js": "b66b0f7b",
+  "./src/core/roads.js": "b78ebccc",
   "./src/core/rules.js": "d2e5ce8c",
   "./src/core/save.js": "835da9d3",
-  "./src/core/trail.js": "5b760523",
-  "./src/core/worldData.js": "c93f0b28",
+  "./src/core/trail.js": "8a225c63",
+  "./src/core/worldData.js": "3e3693b3",
   "./src/engine/audio.js": "3edf3893",
   "./src/engine/hud.js": "0209c206",
   "./src/engine/input.js": "eb5dffcd",
   "./src/engine/ringMenu.js": "51f0d36c",
   "./src/engine/scale.js": "a5034f4c",
   "./src/main.js": "f0ceb041",
-  "./src/scenes/BootScene.js": "7287b47a",
+  "./src/scenes/BootScene.js": "59d18cb3",
   "./src/scenes/encounter.js": "8169f262",
-  "./src/scenes/GameScene.js": "0ada29f3",
+  "./src/scenes/GameScene.js": "7f1b28d0",
   "./src/scenes/sanctuary.js": "225833bf",
   "./src/scenes/TitleScene.js": "6eaa24ab",
   "./styles.css": "57047c17",

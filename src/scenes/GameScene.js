@@ -2,7 +2,7 @@ import { prepareHeavy, stepHeavy } from './sanctuary.js';
 import { stepSmall, imminent, separate } from './encounter.js';
 // Living Bellvale Village (4 reactive NPCs, Shop, Inn, Lost Bell Belfry, cat & birds)
 // <-> Sunlit Meadow (Slimes, bushes, secret chest, Thorn Whip find)
-// <-> Mossy Bell Brook (Shell Beetles, Whip drawbridge bell switch, cliff chest, Lost Bell heirloom, Sanctuary Gate).
+// <-> Mossy Bell Brook (Shell Beetles, Whip drawbridge bell switch, cliff chest, Lost Bell heirloom, east road).
 
 import {
   createInitialPlayerState,
@@ -14,6 +14,7 @@ import {
   ENEMY_DEFS,
 } from '../core/rules.js';
 import { ZONES, getNpcDialogue } from '../core/worldData.js';
+import { openRoads, splitBorder, roadEnd, arrival } from '../core/roads.js';
 import { marker, objectives, landscapes } from '../core/trail.js';
 import { createRng } from '../core/rng.js';
 import { saveGame, loadGame } from '../core/save.js';
@@ -123,8 +124,9 @@ export class GameScene extends Phaser.Scene {
   _journal(index=0) {
     const pages = objectives(this.state);
     const [title,goal] = pages[index];
-    const exits = this.props.filter(p=>p.dest).map(p=>p.label).join(' / ');
-    const route = exits ? '   •   Arches here — '+exits : '';
+    const exits = this.roads.map(r=>this._roadDirection(r)+' → '+ZONES[r.toZone].name);
+    for(const p of this.zone.portals) exits.push((p.x<100?'west':'east')+' → '+ZONES[p.toZone].name);
+    const route = exits.length ? '   •   '+exits.join(' / ') : '';
     this.hud.openDialogue(title+'   '+(index+1)+'/'+pages.length,goal+route,[
       {label:'Previous',action:()=>this._journal((index+pages.length-1)%pages.length)},
       {label:'Next',action:()=>this._journal((index+1)%pages.length)},
@@ -203,10 +205,12 @@ export class GameScene extends Phaser.Scene {
     this.worldGroup.add(bg);
 
     // Colliders (skip bridge blocker if bridge is lowered!)
+    this.roads=openRoads(z,this.state).map(r=>({...r}));
+    this._drawRoads();
     this.solids = [];
     for (const s of z.solids) {
       if (s.bridgeBlocker && this.state.flags.bridgeLowered) continue;
-      this.solids.push({ ...s });
+      this.solids.push(...splitBorder(s,this.roads));
     }
 
     // Drawbridge in Mossy Bell Brook
@@ -221,10 +225,7 @@ export class GameScene extends Phaser.Scene {
     this.props = [];
     this.belfryProp = null;
     this.bridgeSwitch = null;
-    this.sanctuaryGate = null;
     for (const p of z.props) {
-      if (p.shortcut && !this.state.flags.shortcut) continue;
-      if (p.lock==='ferry' && !this.state.flags.ferry) continue;
       let texKey = `prop_${p.key}`;
       if (p.key === 'belfry') {
         texKey = this.state.flags.returnedLostBell ? 'prop_belfry_bell' : 'prop_belfry_empty';
@@ -232,14 +233,12 @@ export class GameScene extends Phaser.Scene {
       const spr = this.add.image(p.x, p.y, texKey).setOrigin(0.5, 0.88).setDepth(p.y);
       this.worldGroup.add(spr);
       const obj = { ...p, sprite: spr, ringCooldown: 0 };
-      if (p.dest?.[0] === 'sanctum' && this.state.flags.bossDefeated) obj.label = 'Guardian echo';
       if (p.solid) {
         const s = p.solid;
         this.solids.push({ x: p.x - s.rx, y: p.y + s.oy - s.ry, w: s.rx * 2, h: s.ry * 2 });
       }
       if (p.key === 'belfry') this.belfryProp = obj;
       if (p.isBridgeSwitch) this.bridgeSwitch = obj;
-      if (p.isSanctuaryGate) this.sanctuaryGate = obj;
       this.props.push(obj);
     }
 
@@ -349,8 +348,8 @@ export class GameScene extends Phaser.Scene {
     this.soundEngine.playZoneMusic(z.musicKey, z.musicUrl);
     this.hud.toastEl.hidden=true;
     this.hud.hud.dataset.zone=zoneId;
-    if(zoneId==='ruins') this.hud.toast('North arch leads home', 1700);
-    if(zoneId==='coast') this.hud.toast('North ferry to village open',1350);
+    if(zoneId==='ruins') this.hud.toast('South to village • East to Guardian', 1800);
+    if(zoneId==='coast') this.hud.toast('North road to village open',1350);
     else if(landscapes.includes(zoneId) && innerWidth<=740) this.hud.toast(z.name,1350);
   }
 
@@ -504,19 +503,19 @@ export class GameScene extends Phaser.Scene {
       const d = Math.hypot(h.x - cr.x, h.y - cr.y);
       if (d < 44 && d < bestD) { bestD = d; best = { type: 'cat', obj: cr, x: cr.x, y: cr.y - 28, label: `Pet ${cr.name}` }; }
     }
-    // 5. Signposts & Sanctuary Gate (skip signpost mid-combat if an enemy is close!)
+    // 5. Signposts (skip signpost mid-combat if an enemy is close!)
     const enemyClose = this.enemies.some((e) => e.alive && Math.hypot(e.x - h.x, e.y - h.y) < 145);
     for (const p of this.props) {
-      if (!p.signText && !p.isSanctuaryGate) continue;
+      if (!p.signText) continue;
       if (p.signText && enemyClose) continue;
       const d = Math.hypot(h.x - p.x, h.y - p.y);
-      if (d < (p.isSanctuaryGate ? 66 : 44) && d < bestD) {
+      if (d < 44 && d < bestD) {
         bestD = d;
         best = {
-          type: p.isSanctuaryGate ? 'gate' : 'sign',
+          type: 'sign',
           obj: p,
           x: p.x,
-          y: p.y - (p.isSanctuaryGate ? 84 : 38),
+          y: p.y - 38,
           label: p.label || 'Read Sign',
         };
       }
@@ -548,7 +547,7 @@ export class GameScene extends Phaser.Scene {
     }
     const near = this.hero.counterTime>0 ? null : this._findNearestInteractable();
     if (near) {
-      const action = {chest:'OPEN',sign:'READ',gate:'GO',lost_bell:'TAKE',cat:'PET'}[near.type] || 'TALK';
+      const action = {chest:'OPEN',sign:'READ',lost_bell:'TAKE',cat:'PET'}[near.type] || 'TALK';
       const keyHint = this.inputCtrl.touchActive ? action : 'E';
       const verb = near.type==='npc' && !this.inputCtrl.touchActive ? 'Talk to ' : '';
       this.promptText.setText(`[${keyHint}] ${verb}${near.label}`);
@@ -606,29 +605,6 @@ export class GameScene extends Phaser.Scene {
       this.hud.openDialogue('Wooden Signpost', near.obj.signText);
       return true;
     }
-    if (near.type === 'gate') {
-      const dest = near.obj.dest;
-      if(near.obj.lock==='seals') {
-        const missing=['hollow','ash','pass'].filter(id=>!this.state.openedChests[id]);
-        if(missing.length) {
-          this.hud.openDialogue('The sealed road','Find the relics in '+missing.map(id=>ZONES[id].name).join(', ')+'. See Quests for directions.');
-          return true;
-        }
-      }
-      if (dest[0] !== 'sanctum') {
-        this.loadZone(...dest);
-      } else {
-        const replay = this.state.flags.bossDefeated;
-        const ward = this.state.flags.returnedLostBell ? ' Clara’s bell absorbs damage once.' : '';
-        const line = replay ? 'A shoot grows where the Guardian fell. Tap its leaves to face the echo again. No extra spoils.'
-          : 'Lead its roll into both bells. Step aside when the trail turns gold. Roll through the blue waves.';
-        this.hud.openDialogue(replay ? 'Guardian echo' : 'Mossbell Guardian', line + ward, [
-            {label:replay ? 'Rematch' : 'Enter', primary:true, action:()=>{this.hud.closeDialogue(); this.loadZone(...dest);}},
-            {label:'Prepare first', action:()=>this.hud.closeDialogue()},
-          ]);
-      }
-      return true;
-    }
     if (near.type === 'npc') {
       this._talkToNpc(near.obj);
       return true;
@@ -642,9 +618,9 @@ export class GameScene extends Phaser.Scene {
     const status=marker(npc.id,this.state);
     f['met_'+npc.id]=true;
     const intros={
-      elder:'Veit gave Brandolf the crown to bring his dragon back. Now the dead are running. Take the southwest arch to Birchwood, then north. Bring me his orders.',
-      kid:'I lost my wooden boat in Birchwood! Try the northeast bushes, through the southwest village arch. I saved 20 gold.',
-      smith:'My tongs are in Bone Quarry, north of Amber Rise. Bring them back and I’ll sharpen your counterattacks.',
+      elder:'Veit gave Brandolf the crown to bring his dragon back. Now the dead are running. Take the southwest path to Birchwood, then south. Bring me his orders.',
+      kid:'I lost my wooden boat in Birchwood! Try the northeast bushes, along the southwest village road. I saved 20 gold.',
+      smith:'My tongs are in Bone Quarry, south of Amber Rise. Bring them back and I’ll sharpen your counterattacks.',
       innkeeper:'My grandfather’s bell is across the brook, beyond the meadow. Bring it home and I can shield you from the Guardian.'
     };
     const rewards={
@@ -1437,9 +1413,63 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  _roadDirection(r) {
+    if(this.zone.id==='village' && r.side==='south') return r.at<512?'southwest':'southeast';
+    return r.side;
+  }
+
+  _drawRoads() {
+    const id=this.zone.id;
+    const material={quarry:'sand',coast:'sand',grave:'sand',ruins:'stone',ash:'stone',hollow:'stone',pass:'snow'}[id] || 'earth';
+    this.blockedRoad=false;
+    for(const r of this.roads) {
+      const {side,at}=r;
+      const [x,y]=roadEnd(side,at);
+      const vertical=side==='south'||side==='north';
+      const edgeX=vertical?at:side==='west'?0:1024;
+      const edgeY=vertical?(side==='south'?640:0):at;
+      const length=vertical?(id==='village'?254:345):530;
+      const path=this.add.image(edgeX,edgeY,'road_'+material).setOrigin(1,.5)
+        .setDisplaySize(length,164).setAngle({east:0,west:180,north:-90,south:90}[side]).setDepth(1).setAlpha(.82);
+      this.worldGroup.add(path);
+      const label=this.add.text(vertical?x:side==='west'?96:928,vertical?(side==='north'?140:539):y-72,
+        ZONES[r.toZone].name,{fontFamily:'Georgia',fontSize:'14px',color:'#ffeab1',stroke:'#271a0e',strokeThickness:4})
+        .setOrigin(.5).setDepth(799).setVisible(false);
+      this.worldGroup.add(label);
+      r.label=label;
+    }
+  }
+
   _checkPortals() {
     if (this.transitionLock) return;
     const h = this.hero;
+    let blocked=false;
+    for(const r of this.roads) {
+      const [x,y]=roadEnd(r.side,r.at);
+      const vertical=r.side==='north'||r.side==='south';
+      const offset=vertical?h.x-x:h.y-y;
+      const remaining={west:h.x-x,east:x-h.x,north:h.y-y,south:y-h.y}[r.side];
+      r.label.setVisible(Math.abs(offset)<110 && remaining<210 && remaining>8);
+      if(Math.abs(offset)>58 || remaining>0)continue;
+      if(r.lock==='seals') {
+        const missing=['hollow','ash','pass'].filter(id=>!this.state.openedChests[id]);
+        if(missing.length) {
+          h.x=x;
+          blocked=true;
+          if(!this.blockedRoad) this.hud.toast('Find relics in '+missing.map(id=>ZONES[id].name).join(', '),3100);
+          continue;
+        }
+      }
+      if(r.toZone==='sanctum') {
+        this.loadZone('sanctum',512,419);
+        this.hud.toast('Lead the roll into both pillars. Dodge through waves.',3100);
+      } else {
+        const lane=r.at+Math.max(-48,Math.min(48,offset));
+        this.loadZone(r.toZone,...arrival(r.side,vertical?lane:h.x,vertical?h.y:lane));
+      }
+      return;
+    }
+    this.blockedRoad=blocked;
     for (const p of this.zone.portals) {
       if (h.x >= p.x && h.x <= p.x + p.w && h.y >= p.y && h.y <= p.y + p.h) {
         this.transitionLock = true;
@@ -1458,6 +1488,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   _hitsSolid(x, y, r) {
+    if(x<r || y<r || x>this.mapW-r || y>this.mapH-r) return true;
     for (const b of this.solids) {
       if (x + r > b.x && x - r < b.x + b.w && y + r > b.y && y - r < b.y + b.h) return true;
     }

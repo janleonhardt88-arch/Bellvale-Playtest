@@ -17,6 +17,7 @@ export class BootScene extends Phaser.Scene {
     }
     for (const key of ['map_ruins','map_sanctum']) this.load.image(key,'./assets/maps/'+key+'.jpg');
     for (const id of landscapes) this.load.image('map_'+id,'./assets/maps/map_'+id+'.jpg');
+    for (const id of ['earth','sand','stone','snow']) this.load.image('road_'+id,'./assets/sprites/road_'+id+'.png');
     this.load.spritesheet('fang','./assets/sprites/fang.png',{frameWidth:100, frameHeight:72});
     this.load.json('hero_meta', './assets/sprites/hero.json');
     this.load.json('beetle_meta', './assets/sprites/beetle.json');

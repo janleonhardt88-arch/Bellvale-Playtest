@@ -3,6 +3,7 @@
 // 2) meadow  — Sunlit Meadow (4 Slimes, cuttable bushes, Pip's secret chest 25G, Thorn Whip chest!)
 // 3) brook   — Mossy Bell Brook (3 Shell Beetles, 2 Slimes, Whip Bell-Pillar bridge switch, cliff chest 35G+Tonic, Clara's Lost Bell!)
 
+import { connectRoads } from './roads.js';
 import { buildTrail } from './trail.js';
 export const ZONES = {
   village: {
@@ -31,7 +32,7 @@ export const ZONES = {
       { key: 'tree_lush',     x: 912, y: 158, solid: { rx: 24, ry: 12, oy: -6 } },
       { key: 'tree_lush',     x: 138, y: 512, solid: { rx: 24, ry: 12, oy: -6 } },
       { key: 'tree_lush',     x: 882, y: 522, solid: { rx: 24, ry: 12, oy: -6 } },
-      { key: 'boulder',       x: 356, y: 486, solid: { rx: 14, ry: 9,  oy: -5 } },
+      { key: 'boulder',       x: 384, y: 486, solid: { rx: 14, ry: 9,  oy: -5 } },
     ],
     bushes: [
       { x: 178, y: 374 }, { x: 212, y: 392 }, { x: 842, y: 456 },
@@ -151,7 +152,6 @@ export const ZONES = {
     props: [
       { key: 'fallen_bell',    x: 214, y: 176, solid: { rx: 38, ry: 20, oy: -12 } },
       { key: 'bell_pillar',    x: 566, y: 280, solid: { rx: 16, ry: 10, oy: -6 }, isBridgeSwitch: true },
-      { key: 'sanctuary_gate', x: 896, y: 158, solid: { rx: 52, ry: 22, oy: -8 }, isSanctuaryGate: true, label: 'Enter the ruins', dest: ['ruins', 104, 330] },
       { key: 'tree_lush',      x: 138, y: 518, solid: { rx: 24, ry: 12, oy: -6 } },
       { key: 'tree_lush',      x: 912, y: 516, solid: { rx: 24, ry: 12, oy: -6 } },
       { key: 'boulder',        x: 342, y: 234, solid: { rx: 14, ry: 9,  oy: -5 } },
@@ -191,24 +191,16 @@ export const ZONES = {
   },
 };
 
-const gate = (x, y, label, ...dest) => ({
-  key: 'sanctuary_gate', x, y, label, dest, isSanctuaryGate: true,
-  solid: { rx: 46, ry: 16, oy: -8 },
-});
 const walls = (left, top, right, bottom) => [
   { x: 0, y: 0, w: 1024, h: top }, { x: 0, y: bottom, w: 1024, h: 640-bottom },
   { x: 0, y: 0, w: left, h: 640 }, { x: right, y: 0, w: 1024-right, h: 640 },
 ];
-ZONES.village.props.push({ ...gate(132, 320, 'Echo path to ruins', 'ruins', 478, 208), shortcut: true });
 ZONES.ruins = {
   id: 'ruins', name: 'Ruin Approaches', mapKey: 'map_ruins', width: 1024, height: 640,
   musicKey: 'brook', musicUrl: './assets/audio/brook.wav',
   solids: walls(48, 96, 976, 562),
   props: [
-    gate(104, 264, 'Back to the brook', 'brook', 896, 226),
-    gate(478, 142, 'Echo path to Bellvale', 'village', 124, 399),
-    gate(898, 288, 'Mossbell Sanctuary', 'sanctum', 512, 419),
-    { key: 'signpost', x: 210, y: 294, signText: 'Hold a sword swing, then release to stun a charging boar. The north arch leads home. The Guardian sleeps east.' },
+    { key: 'signpost', x: 210, y: 294, signText: 'Hold a sword swing, then release to stun a charging boar. The south road leads home. The Guardian sleeps east.' },
     { key: 'fallen_bell', x: 492, y: 408, solid: {rx:38, ry:20, oy:-12} },
     { key: 'tree_lush', x: 734, y: 210, solid: {rx:24, ry:12, oy:-6} },
   ],
@@ -225,7 +217,8 @@ ZONES.sanctum = {
   enemies:[{kind:'mossbell_boss',x:512,y:272}], bushes:[], chests:[], critters:[], npcs:[], portals:[],
 };
 
-buildTrail(ZONES, gate, walls);
+buildTrail(ZONES, walls);
+connectRoads(ZONES);
 
 export function getNpcDialogue(npcId, state) {
   const f = state.flags;
@@ -235,10 +228,10 @@ export function getNpcDialogue(npcId, state) {
     if (npcId === 'kid') return 'I rang a spoon against my cup and the mountain rang back! Mum took my spoon.';
     if (npcId === 'innkeeper' && f.returnedLostBell) return 'Grandfather always set a second place when the mountain sang. Tonight it is yours.';
   }
-  if (f.shortcut && !f.bossDefeated && npcId === 'elder') return 'Take the west arch back to the ruins. When the Guardian rolls, lead it into both bronze bells. Roll through the echo.';
+  if (f.shortcut && !f.bossDefeated && npcId === 'elder') return 'Take the north road back to the ruins. When the Guardian rolls, lead it into both bronze bells. Roll through the echo.';
   if (npcId === 'elder') {
     if (f.returnedLostBell) {
-      return 'Hear that warm bronze chime? Bellvale feels alive again! When you are ready, the Sanctuary Gate past Mossy Bell Brook awaits.';
+      return 'Hear that warm bronze chime? Bellvale feels alive again! When you are ready, the eastern path past Mossy Bell Brook awaits.';
     }
     if (f.bridgeLowered) {
       return 'You lowered the brook bridge with the Thorn Whip! Search the mossy ferns on the far bank — Clara’s lost village bell may still be there.';
